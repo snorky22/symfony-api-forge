@@ -116,11 +116,16 @@ final class ResourceMaker
      *
      * @param ?string $baseUri     null when unknown: a placeholder, marked TODO
      * @param ?string $keyVariable the environment variable holding the API key (default: from the client, see envVariable())
+     * @param bool    $keyProvider whether an empty variable is completed by the key provider of the API (`%env(api_key:NAME)%`,
+     *                             see apiKeyProvider()), or the client reads the environment only (`%env(NAME)%`)
      */
-    public function clientConfiguration(string $client, ?string $baseUri, ?string $keyVariable = null): string
+    public function clientConfiguration(string $client, ?string $baseUri, ?string $keyVariable = null, bool $keyProvider = true): string
     {
         $key = $keyVariable ?? $this->envVariable($client);
         $base = $this->envVariable($client, 'BASE_URI');
+        $provider = $keyProvider
+            ? \sprintf("# When it is empty, the key provider of this API gives it: %s, next to the resources (fill its TODO).\n", $this->apiKeyProviderName($client))
+            : '';
 
         return \sprintf(<<<'YAML'
             # Scoped HTTP client "%1$s", written by api-forge:make:resource: yours to edit (the authentication
@@ -129,7 +134,7 @@ final class ResourceMaker
             #     %3$s=https://sandbox-api.example.com/
             #     %2$s=...
             # The key is empty by default, so that the application boots without it.
-
+            %6$s
             parameters:
                 env(%3$s): '%4$s'%5$s
                 env(%2$s): ''
@@ -138,9 +143,105 @@ final class ResourceMaker
                     scoped_clients:
                         %1$s:
                             base_uri: '%%env(%3$s)%%'
-                            auth_bearer: '%%env(%2$s)%%'
+                            auth_bearer: '%%env(%7$s%2$s)%%'
 
-            YAML, $client, $key, $base, $baseUri ?? 'https://api.example.com/', null === $baseUri ? self::TODO_BASE_URI : '');
+            YAML, $client, $key, $base, $baseUri ?? 'https://api.example.com/', null === $baseUri ? self::TODO_BASE_URI : '', $provider, $keyProvider ? 'api_key:' : '');
+    }
+
+    /**
+     * Name of the file registering the env var processor of `api_key:` (once for every API).
+     */
+    public const KEY_PROCESSOR_FILE = 'api_forge_key_processor.yaml';
+
+    /**
+     * The registration of the env var processor behind `%env(api_key:NAME)%`. It lives in the application, not in the
+     * bundle, which may be enabled in dev only while the clients run in production too.
+     */
+    public function keyProcessorConfiguration(): string
+    {
+        return <<<'YAML'
+            # Written by api-forge:make:resource: the env var processor behind `%env(api_key:NAME)%` in the configuration of
+            # the scoped clients, once for every API. When the variable is empty it asks the key providers of the APIs
+            # (src/API/<Api>/<Api>ApiKeyProvider.php).
+
+            services:
+                Snorky22\ApiForge\Core\Auth\ApiKeyEnvVarProcessor:
+                    autowire: true
+                    autoconfigure: true
+
+            YAML;
+    }
+
+    /**
+     * Whether a YAML file of the directories (and their subdirectories) registers the env var processor already (this
+     * command's file, or a line of the application's services.yaml).
+     *
+     * @param list<string> $directories
+     */
+    public function keyProcessorRegistered(array $directories): bool
+    {
+        foreach (array_filter($directories, is_dir(...)) as $directory) {
+            foreach ((new Finder())->files()->in($directory)->name('*.yaml') as $file) {
+                if (str_contains($file->getContents(), 'ApiKeyEnvVarProcessor')) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Name of the key provider class of an API, from its client: "kagi.client" gives "KagiApiKeyProvider".
+     */
+    public function apiKeyProviderName(string $client): string
+    {
+        return u(explode('.', $client)[0])->camel()->title()->append('ApiKeyProvider')->toString();
+    }
+
+    /**
+     * The key provider of an API (see Core\Auth\ApiKeyProviderInterface), yours to fill: it answers for the variable of
+     * its client only, and returns null until its TODO is done.
+     *
+     * @param string $namespace the namespace of the API's classes, e.g. "App\API\Kagi"
+     */
+    public function apiKeyProvider(string $namespace, string $client, string $variable): string
+    {
+        $api = u(explode('.', $client)[0])->camel()->title()->toString();
+
+        return \sprintf(<<<'PHP'
+            <?php
+
+            namespace %1$s;
+
+            use Snorky22\ApiForge\Core\Auth\ApiKeyProviderInterface;
+            use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+
+            /**
+             * The API key of %2$s when the environment variable %3$s is empty or not set: the client of the API reads
+             * `%%env(api_key:%3$s)%%` (see the configuration of %4$s). Written by api-forge:make:resource: yours to edit.
+             *
+             * Every API has one: each answers null for the variables that are not its own, and the first key found is used.
+             * The attribute is what makes it a key provider (it works without the bundle, which may be enabled in dev only).
+             */
+            #[AutoconfigureTag(ApiKeyProviderInterface::TAG)]
+            final class %5$s implements ApiKeyProviderInterface
+            {
+                public function apiKey(string $name): ?string
+                {
+                    if ('%3$s' !== $name) {
+                        return null;
+                    }
+
+                    // TODO: return the key to use, e.g. the one the logged-in user stored for %2$s (inject a repository or
+                    // the Security service in the constructor), or null when there is none: the client then has no key, as
+                    // with an empty variable. It runs once per container, that is once per request: for a long-running
+                    // process give the key with each call instead ($client->withOptions(['auth_bearer' => $key])).
+                    return null;
+                }
+            }
+
+            PHP, $namespace, $api, $variable, $this->clientFile($client), $this->apiKeyProviderName($client));
     }
 
     /**

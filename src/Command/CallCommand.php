@@ -45,7 +45,8 @@ final class CallCommand
         private readonly string $namespace,
         private readonly array $unavailable = [],
         private readonly array $credentials = [],
-        private readonly ?ApiKeyProviderInterface $apiKeyProvider = null,
+        /** @var iterable<ApiKeyProviderInterface> */
+        private readonly iterable $apiKeyProviders = [],
     ) {
     }
 
@@ -184,13 +185,26 @@ final class CallCommand
             $provided = str_starts_with($name, ApiKeyEnvVarProcessor::PREFIX.':');
             $name = $provided ? substr($name, \strlen(ApiKeyEnvVarProcessor::PREFIX) + 1) : $name;
             $value = $_SERVER[$name] ?? $_ENV[$name] ?? getenv($name);
-            if ('' === $default && (false === $value || '' === trim((string) $value))
-                && !($provided && '' !== trim((string) $this->apiKeyProvider?->apiKey($name)))) {
+            if ('' === $default && (false === $value || '' === trim((string) $value)) && !($provided && $this->providedKey($name))) {
                 $empty[] = $name;
             }
         }
 
         return $empty;
+    }
+
+    /**
+     * Whether one of the key providers of the application gives a key for the variable.
+     */
+    private function providedKey(string $name): bool
+    {
+        foreach ($this->apiKeyProviders as $provider) {
+            if ('' !== trim((string) $provider->apiKey($name))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

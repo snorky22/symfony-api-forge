@@ -95,7 +95,7 @@ When it writes the client, the command asks where the key lives:
 ```
 
 - The first answer is the **name** of the environment variable (capitals, digits, underscores; `--key-env` gives it
-  without a question). It is written in the client configuration as `auth_bearer: '%env(NAME)%'`: Symfony's HTTP client
+  without a question). It is written in the client configuration as `auth_bearer: '%env(api_key:NAME)%'` (the environment variable, or a key provider of the API when it is empty, see below): Symfony's HTTP client
   then sends `Authorization: Bearer <value>` with every request, so the resource classes never handle the key.
 - The second answer is the key itself. It is asked hidden, written to `.env.local` as `NAME=...` (a line already
   there is replaced, the others are kept) and never printed. Leave it empty to write the line yourself. Check that
@@ -109,55 +109,53 @@ When it writes the client, the command asks where the key lives:
 ### A key from a service, when the variable is not set
 
 For an application where the key is not the same for everyone (each user brings their own, kept in the database),
-the client can ask a service of the application when the environment variable has no value: write the placeholder
-with the `api_key` processor.
+the client asks the application when the environment variable has no value. **The command wires this for every new
+client**: next to the resources of the API, it writes a key provider, and the client configuration uses the
+`api_key` processor.
 
-```yaml
-# config/packages/kagi_client.yaml
-framework:
-    http_client:
-        scoped_clients:
-            kagi.client:
-                base_uri: 'https://kagi.com/api/v1/'
-                auth_bearer: '%env(api_key:KAGI_API_KEY)%'   # was '%env(KAGI_API_KEY)%'
+```
+src/API/Kagi/Search.php
+src/API/Kagi/KagiApiKeyProvider.php        ← new: the key of this API, when the variable is empty
+config/packages/kagi_client.yaml           ← auth_bearer: '%env(api_key:KAGI_API_KEY)%'
+config/packages/api_forge_key_processor.yaml   ← new, written once for all the APIs
 ```
 
 `%env(api_key:KAGI_API_KEY)%` is the environment variable `KAGI_API_KEY` when it is set and not empty (so a
-developer's `.env.local` still works, and wins), and otherwise what your `ApiKeyProviderInterface` service returns for
-the name `KAGI_API_KEY`:
+developer's `.env.local` still works, and wins), and otherwise what the providers return for the name `KAGI_API_KEY`:
 
 ```php
-use Snorky22\ApiForge\Core\Auth\ApiKeyProviderInterface;
-
-final class UserApiKeys implements ApiKeyProviderInterface
+// src/API/Kagi/KagiApiKeyProvider.php, as written: the TODO is yours
+#[AutoconfigureTag(ApiKeyProviderInterface::TAG)]
+final class KagiApiKeyProvider implements ApiKeyProviderInterface
 {
-    public function __construct(private readonly Security $security, private readonly UserApiKeyRepository $keys) {}
-
     public function apiKey(string $name): ?string
     {
-        // "KAGI_API_KEY" is the name written in the client configuration: map it to whatever you store
-        $user = $this->security->getUser();
+        if ('KAGI_API_KEY' !== $name) {
+            return null;                 // the key of another API: not mine
+        }
 
-        return $user ? $this->keys->keyOf($user, 'kagi') : null;   // null: no key, as with an empty variable
+        // TODO: the key for this request, e.g. the logged-in user's, from your database. null: no key.
+        return null;
     }
 }
 ```
 
-Both classes belong to the runtime (`Core\Auth`), not to the bundle, so they work in production when the bundle is
-enabled in dev only. Register them in the application:
-
-```yaml
-# config/services.yaml
-services:
-    Snorky22\ApiForge\Core\Auth\ApiKeyEnvVarProcessor: ~    # autoconfigured as an env var processor
-    Snorky22\ApiForge\Core\Auth\ApiKeyProviderInterface: '@App\Security\UserApiKeys'
-```
-
-- Without a provider service the processor is the environment variable and nothing else (an empty string when it has
-  no value), so the placeholder can be written before the service exists.
-- The resource classes still never handle the key. `api-forge:call` counts a key from the provider as a key; from the
-  command line there is no logged-in user, so a provider that depends on one answers `null` and the command says the
-  variable is empty.
+- **One provider per API, all asked in turn.** Every class implementing `ApiKeyProviderInterface` is tagged
+  `api_forge.api_key_provider` (the generated class carries the attribute itself: Symfony reads `#[AutoconfigureTag]`
+  on the registered class, not on a vendor interface; a hand-written provider does the same, or is tagged in
+  `services.yaml`). The first non-empty key wins, so a provider answers `null` for names that are not its own.
+- The classes of the processor and of the interface are in the runtime (`Core\Auth`), not in the bundle, so they work
+  in production when the bundle is enabled in dev only. The registration file the command writes (the processor, as
+  an autoconfigured service) is skipped when a YAML file of `config/` already registers the processor.
+- The provider and the registration are written only when the client is new, never overwritten (the provider is
+  yours to fill in) and never when the client is declared already. `--no-key-provider` gives the plain
+  `%env(NAME)%`, without them.
+- A client written by an earlier version: change `'%env(NAME)%'` to `'%env(api_key:NAME)%'` and add a provider; the
+  resource classes never change, since they never handle the key.
+- Without any provider the processor is the environment variable and nothing else (an empty string when it has no
+  value), so the placeholder is harmless before the TODO is filled in. `api-forge:call` counts a key from a provider
+  as a key; from the command line there is no logged-in user, so a provider that depends on one answers `null` and
+  the command says the variable is empty.
 - **One key per container.** Symfony resolves an environment variable once, when the service that uses it is created.
   In a request that is right: the client gets the key of the user of that request. In a long-running process (a
   Messenger worker, FrankenPHP in worker mode) the first key resolved would stay, for every later user. There, give the
@@ -167,7 +165,7 @@ services:
 The class has the interfaces and traits of the chosen actions, the constructor on the client, the path, and TODOs
 for what only the docs can tell: the shapes start as `array<string, mixed>`, to replace with the keys you use, and
 a commented example shows where to add the API's other actions. Each answer can be given as an option instead
-(`--endpoint`, `--path`, `--client`, `--actions`, `--envelope`, `--docs`); with `--no-interaction`, the defaults are taken.
+(`--endpoint`, `--path`, `--client`, `--actions`, `--envelope`, `--docs`, `--key-env`, `--no-key-provider`); with `--no-interaction`, the defaults are taken.
 
 In a terminal, the class name is autocompleted with the namespaces and classes already in `src/API`: type `Pa`, and
 `Paddle\` is proposed (grey text: right arrow or Tab to accept, up and down for the other matches), then `Paddle\Prices`.
@@ -333,7 +331,7 @@ framework:
         scoped_clients:
             paddle.client:
                 base_uri: '%env(PADDLE_BASE_URI)%'
-                auth_bearer: '%env(PADDLE_API_KEY)%'
+                auth_bearer: '%env(PADDLE_API_KEY)%'      # or '%env(api_key:PADDLE_API_KEY)%', see "A key from a service"
 ```
 
 ## With the generated path in the same application

@@ -186,7 +186,7 @@ final class ResourceMakerTest extends TestCase
         $maker = new ResourceMaker();
         $config = Yaml::parse($maker->clientConfiguration('paddle.client', 'https://api.paddle.com/', 'MY_PADDLE_TOKEN'));
 
-        self::assertSame('%env(MY_PADDLE_TOKEN)%', $config['framework']['http_client']['scoped_clients']['paddle.client']['auth_bearer']);
+        self::assertSame('%env(api_key:MY_PADDLE_TOKEN)%', $config['framework']['http_client']['scoped_clients']['paddle.client']['auth_bearer']);
         self::assertSame(['env(PADDLE_BASE_URI)' => 'https://api.paddle.com/', 'env(MY_PADDLE_TOKEN)' => ''], $config['parameters']);
         self::assertTrue($maker->isEnvName('MY_PADDLE_TOKEN'));
         self::assertFalse($maker->isEnvName('my-token'));
@@ -220,7 +220,7 @@ final class ResourceMakerTest extends TestCase
             'parameters' => ['env(LEMON_SQUEEZY_BASE_URI)' => 'https://api.example.com/', 'env(LEMON_SQUEEZY_API_KEY)' => ''],
             'framework' => ['http_client' => ['scoped_clients' => ['lemon_squeezy.client' => [
                 'base_uri' => '%env(LEMON_SQUEEZY_BASE_URI)%',
-                'auth_bearer' => '%env(LEMON_SQUEEZY_API_KEY)%',
+                'auth_bearer' => '%env(api_key:LEMON_SQUEEZY_API_KEY)%',
             ]]]],
         ], Yaml::parse($placeholder));
         self::assertStringContainsString('# TODO: the base URI of the API', $placeholder);

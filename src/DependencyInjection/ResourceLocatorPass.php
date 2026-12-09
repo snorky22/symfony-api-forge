@@ -6,6 +6,7 @@ use Snorky22\ApiForge\Command\CallCommand;
 use Snorky22\ApiForge\Core\Auth\ApiKeyEnvVarProcessor;
 use Snorky22\ApiForge\Core\Auth\ApiKeyProviderInterface;
 use Symfony\Component\DependencyInjection\Argument\ArgumentInterface;
+use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -21,7 +22,7 @@ use Symfony\Component\DependencyInjection\Reference;
  * Also gives, for each resource, the environment variables its scoped client authenticates with (auth_bearer, auth_basic,
  * credential headers) and their defaults, so that api-forge:call can say a key is missing instead of sending a request
  * doomed to a 401. A variable read as `%env(api_key:NAME)%` (see ApiKeyEnvVarProcessor) is given as "api_key:NAME": the
- * command also asks the ApiKeyProviderInterface service of the application, which the pass gives it when there is one.
+ * command also asks the ApiKeyProviderInterface services of the application, which the pass gives it (the tagged ones).
  *
  * Runs before the removing passes, when the autowired arguments are references.
  */
@@ -54,9 +55,8 @@ final class ResourceLocatorPass implements CompilerPassInterface
             ->replaceArgument(0, ServiceLocatorTagPass::register($container, $available))
             ->replaceArgument(2, $missing)
             ->replaceArgument(3, $credentials);
-        // Not by position: the bundle's definition has no placeholder for it
         $container->getDefinition(CallCommand::class)
-            ->setArgument(4, new Reference(ApiKeyProviderInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE));
+            ->setArgument(4, new TaggedIteratorArgument(ApiKeyProviderInterface::TAG));
     }
 
     /**

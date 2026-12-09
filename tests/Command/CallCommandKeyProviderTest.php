@@ -43,9 +43,9 @@ final class CallCommandKeyProviderTest extends TestCase
      *
      * @return list<string> the variables reported as empty
      */
-    private function empty(array $credentials, ?ApiKeyProviderInterface $provider): array
+    private function empty(array $credentials, ?ApiKeyProviderInterface ...$providers): array
     {
-        $command = new CallCommand(new ServiceLocator([]), 'App\API', [], [self::CLASS_NAME => $credentials], $provider);
+        $command = new CallCommand(new ServiceLocator([]), 'App\API', [], [self::CLASS_NAME => $credentials], array_values(array_filter($providers)));
 
         return (new \ReflectionMethod($command, 'emptyCredentials'))->invoke($command, self::CLASS_NAME);
     }
@@ -53,6 +53,13 @@ final class CallCommandKeyProviderTest extends TestCase
     public function testAKeyOfTheProviderIsAKey(): void
     {
         self::assertSame([], $this->empty(['api_key:KEYED_KEY' => ''], $this->provider('user-key')));
+    }
+
+    public function testTheProviderOfAnotherApiDoesNotCount(): void
+    {
+        // Each provider answers for its own variable only: the one asked here knows KEYED_KEY, not THIRD_KEY
+        self::assertSame(['THIRD_KEY'], $this->empty(['api_key:THIRD_KEY' => ''], $this->provider('user-key')));
+        self::assertSame([], $this->empty(['api_key:KEYED_KEY' => ''], $this->provider(null), $this->provider('user-key')), 'any of the providers');
     }
 
     public function testNoKeyAnywhereNamesTheVariableWithoutThePrefix(): void

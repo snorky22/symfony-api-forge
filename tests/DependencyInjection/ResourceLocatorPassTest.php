@@ -6,8 +6,8 @@ use PHPUnit\Framework\TestCase;
 use Snorky22\ApiForge\Command\CallCommand;
 use Snorky22\ApiForge\Core\Auth\ApiKeyProviderInterface;
 use Snorky22\ApiForge\DependencyInjection\ResourceLocatorPass;
+use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpClient\MockHttpClient;
 
@@ -63,8 +63,6 @@ final class ResourceLocatorPassTest extends TestCase
             'headers' => ['X-Api-Key' => $container->resolveEnvPlaceholders('%env(OTHER_KEY)%')],
         ]]);
         $container->register('App\API\Kagi\Search')->addArgument(new Reference('kagi.client'))->addTag('api_forge.resource');
-        $container->register('App\Security\UserApiKeys', StubKeys::class);
-        $container->setAlias(ApiKeyProviderInterface::class, 'App\Security\UserApiKeys');
         $container->register(CallCommand::class, CallCommand::class)->setArguments([null, 'App\API', [], []]);
 
         (new ResourceLocatorPass())->process($container);
@@ -72,17 +70,8 @@ final class ResourceLocatorPassTest extends TestCase
         $arguments = $container->getDefinition(CallCommand::class)->getArguments();
         // The one the provider can replace is marked; the other is checked in the environment only
         self::assertSame(['App\API\Kagi\Search' => ['api_key:KAGI_API_KEY' => '', 'OTHER_KEY' => '']], $arguments[3]);
-        self::assertInstanceOf(Reference::class, $arguments[4]);
-        self::assertSame(ApiKeyProviderInterface::class, (string) $arguments[4]);
-        self::assertSame(ContainerInterface::NULL_ON_INVALID_REFERENCE, $arguments[4]->getInvalidBehavior(), 'an application without a provider still compiles');
-    }
-}
-
-/** @internal a key provider to register */
-final class StubKeys implements ApiKeyProviderInterface
-{
-    public function apiKey(string $name): ?string
-    {
-        return null;
+        // The providers of every API, found by their tag: none is fine
+        self::assertInstanceOf(TaggedIteratorArgument::class, $arguments[4]);
+        self::assertSame(ApiKeyProviderInterface::TAG, $arguments[4]->getTag());
     }
 }

@@ -22,12 +22,12 @@ final class ApiKeyEnvVarProcessorKernelTest extends KernelTestCase
     {
         ApiKeyKernel::$providerKeys = [];
         ApiKeyKernel::$asked = [];
-        unset($_SERVER['KEYED_API_KEY'], $_ENV['KEYED_API_KEY']);
+        unset($_SERVER['KEYED_API_KEY'], $_ENV['KEYED_API_KEY'], $_SERVER['OTHER_API_KEY'], $_ENV['OTHER_API_KEY']);
     }
 
     protected function tearDown(): void
     {
-        unset($_SERVER['KEYED_API_KEY'], $_ENV['KEYED_API_KEY']);
+        unset($_SERVER['KEYED_API_KEY'], $_ENV['KEYED_API_KEY'], $_SERVER['OTHER_API_KEY'], $_ENV['OTHER_API_KEY']);
         parent::tearDown();
     }
 
@@ -52,6 +52,19 @@ final class ApiKeyEnvVarProcessorKernelTest extends KernelTestCase
 
         self::assertSame(['Authorization: Bearer user-key'], $this->send());
         self::assertSame(['KEYED_API_KEY'], ApiKeyKernel::$asked);
+    }
+
+    public function testEachApiGetsTheKeyOfItsOwnProviderWithoutAnyAlias(): void
+    {
+        ApiKeyKernel::$providerKeys = ['KEYED_API_KEY' => 'keyed-key', 'OTHER_API_KEY' => 'other-key'];
+        self::bootKernel();
+        $recorder = self::getContainer()->get(RequestRecorder::class);
+        self::assertInstanceOf(RequestRecorder::class, $recorder);
+
+        self::getContainer()->get('test.keyed_client')->request('GET', 'things')->getContent();
+        self::getContainer()->get('test.other_client')->request('GET', 'things')->getContent();
+
+        self::assertSame(['Authorization: Bearer keyed-key', 'Authorization: Bearer other-key'], $recorder->authorizations);
     }
 
     public function testTheEnvironmentVariableWinsOverTheProvider(): void

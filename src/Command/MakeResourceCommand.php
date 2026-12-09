@@ -63,6 +63,7 @@ final class MakeResourceCommand
         #[Option('URL of the API docs for this resource')] ?string $docs = null,
         #[Option('Environment variable holding the API key, sent as "Authorization: Bearer" (default: from the client, "PADDLE_API_KEY")')] ?string $keyEnv = null,
         #[Option('Project directory to write into (default: this project)')] ?string $output = null,
+        #[Option('The client reads the environment variable only: no key provider class (default: one is written next to the resources, asked when the variable is empty)')] bool $noKeyProvider = false,
     ): int {
         $interactive = $input->isInteractive();
         if (null === $class && $interactive) {
@@ -86,7 +87,7 @@ final class MakeResourceCommand
 
         $file = $this->sourceRoot($output).'/'.str_replace('\\', '/', $class).'.php';
         if (file_exists($file)) {
-            return $this->addActions($io, $interactive, $file, $this->namespace.'\\'.$class, $actions, $envelope, $endpoint, $output, $keyEnv);
+            return $this->addActions($io, $interactive, $file, $this->namespace.'\\'.$class, $actions, $envelope, $endpoint, $output, $keyEnv, !$noKeyProvider);
         }
 
         if (null === $endpoint && $interactive) {
@@ -134,7 +135,7 @@ final class MakeResourceCommand
         if (null !== $other = self::otherCase(rtrim($output ?? $this->projectDir, '/'), trim($this->sourceDir, '/'))) {
             $io->warning(\sprintf('The directory is "%s", not "%s": the file system ignores the case here, a case-sensitive one (Linux) would not find the class. Rename the directory, or set api_forge.rest.source_dir.', $other, trim($this->sourceDir, '/')));
         }
-        $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, trim($path, '/'), $keyEnv);
+        $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, trim($path, '/'), $keyEnv, !$noKeyProvider, $file, $this->namespace.'\\'.$class);
         $io->text(\sprintf('Next: fill the TODOs of %s (the keys you use).', basename($file)));
 
         return Command::SUCCESS;
@@ -176,7 +177,7 @@ final class MakeResourceCommand
      * The class exists: asks for its endpoint when it does not record one, and adds the actions it does not have
      * yet, chosen among them.
      */
-    private function addActions(SymfonyStyle $io, bool $interactive, string $file, string $class, ?string $actions, ?string $envelope, ?string $endpoint, ?string $output, ?string $keyEnv): int
+    private function addActions(SymfonyStyle $io, bool $interactive, string $file, string $class, ?string $actions, ?string $envelope, ?string $endpoint, ?string $output, ?string $keyEnv, bool $keyProvider): int
     {
         $code = $original = (string) file_get_contents($file);
         try {
@@ -249,7 +250,7 @@ final class MakeResourceCommand
         $client = $this->maker->clientIn($code) ?? $this->maker->defaultClient($class);
         $endpoint ??= $recorded;
         if ($code === $original) {
-            $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, $this->maker->pathIn($code), $keyEnv);
+            $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, $this->maker->pathIn($code), $keyEnv, $keyProvider, $file, $class);
             $io->success('Nothing to change in the class.');
 
             return Command::SUCCESS;
@@ -266,7 +267,7 @@ final class MakeResourceCommand
         if ([] !== $list) {
             $io->text('Fill the new TODO shapes (array<string, mixed>) with the keys you use.');
         }
-        $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, $this->maker->pathIn($code), $keyEnv);
+        $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, $this->maker->pathIn($code), $keyEnv, $keyProvider, $file, $class);
 
         return Command::SUCCESS;
     }
@@ -290,9 +291,13 @@ final class MakeResourceCommand
 
     /**
      * Writes the configuration of the scoped client, unless a file of the configuration directory declares it; fills
-     * in the base URI of a file written without it.
+     * in the base URI of a file written without it. A new client also gets the key provider of its API, next to the
+     * resources (and the env var processor that asks it, once for every API), unless $keyProvider is false.
+     *
+     * @param string $classFile the file of the resource the command works on, which says where the API's classes are
+     * @param string $className its fully qualified name, which says their namespace
      */
-    private function writeClientConfiguration(SymfonyStyle $io, bool $interactive, ?string $output, string $client, ?string $endpoint, ?string $path, ?string $keyEnv): void
+    private function writeClientConfiguration(SymfonyStyle $io, bool $interactive, ?string $output, string $client, ?string $endpoint, ?string $path, ?string $keyEnv, bool $keyProvider, string $classFile, string $className): void
     {
         $directory = rtrim($output ?? $this->projectDir, '/').'/'.trim($this->configDir, '/');
         $file = $directory.'/'.$this->maker->clientFile($client);
@@ -324,9 +329,36 @@ final class MakeResourceCommand
 
             return $value;
         }) : $this->maker->envVariable($client);
-        (new Filesystem())->dumpFile($file, $this->maker->clientConfiguration($client, $baseUri, $keyEnv));
+        (new Filesystem())->dumpFile($file, $this->maker->clientConfiguration($client, $baseUri, $keyEnv, $keyProvider));
         $io->success(\sprintf('Written: %s (the scoped client "%s"%s)', $file, $client, null === $baseUri ? ', its base URI to fill in' : ''));
+        if ($keyProvider) {
+            $this->writeKeyProvider($io, $output, $client, $keyEnv, $classFile, $className);
+        }
         $this->askForKey($io, $interactive, $output, $keyEnv, $this->maker->envVariable($client, 'BASE_URI'));
+    }
+
+    /**
+     * The key provider of the API, next to its resources (never overwritten), and the registration of the env var
+     * processor that asks the providers, once for every API (unless a YAML file of the configuration has it).
+     */
+    private function writeKeyProvider(SymfonyStyle $io, ?string $output, string $client, string $variable, string $classFile, string $className): void
+    {
+        $root = rtrim($output ?? $this->projectDir, '/');
+        $registration = $root.'/'.trim($this->configDir, '/').'/'.ResourceMaker::KEY_PROCESSOR_FILE;
+        if (!$this->maker->keyProcessorRegistered([...$this->configDirectories($output), $root.'/config'])) {
+            (new Filesystem())->dumpFile($registration, $this->maker->keyProcessorConfiguration());
+            $io->text(\sprintf('Written: %s (the env var processor of `%%env(api_key:…)%%`, once for every API).', $registration));
+        }
+
+        $provider = \dirname($classFile).'/'.$this->maker->apiKeyProviderName($client).'.php';
+        if (is_file($provider)) {
+            $io->text(\sprintf('The key provider %s exists already: left as it is.', basename($provider)));
+
+            return;
+        }
+        $namespace = substr($className, 0, (int) strrpos($className, '\\'));
+        (new Filesystem())->dumpFile($provider, $this->maker->apiKeyProvider($namespace, $client, $variable));
+        $io->success(\sprintf('Written: %s (asked for %s when it is empty: fill its TODO)', $provider, $variable));
     }
 
     /**

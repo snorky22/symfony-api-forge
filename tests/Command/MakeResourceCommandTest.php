@@ -2,6 +2,7 @@
 
 namespace Snorky22\ApiForge\Tests\Command;
 
+use Snorky22\ApiForge\Core\Auth\ApiKeyEnvVarProcessor;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
@@ -48,7 +49,7 @@ final class MakeResourceCommandTest extends KernelTestCase
         self::assertStringContainsString("        return 'prices';\n", $code);
         self::assertStringNotContainsString('@see', $code);
         $client = (string) file_get_contents($this->dir.'/test-API/config/packages/paddle_client.yaml');
-        self::assertStringContainsString("            paddle.client:\n                base_uri: '%env(PADDLE_BASE_URI)%'\n                auth_bearer: '%env(PADDLE_API_KEY)%'\n", $client);
+        self::assertStringContainsString("            paddle.client:\n                base_uri: '%env(PADDLE_BASE_URI)%'\n                auth_bearer: '%env(api_key:PADDLE_API_KEY)%'\n", $client);
         self::assertStringContainsString("    env(PADDLE_BASE_URI): 'https://api.paddle.com/'\n    env(PADDLE_API_KEY): ''\n", $client);
         self::assertStringContainsString('PADDLE_API_KEY=...', $tester->getDisplay());
     }
@@ -62,7 +63,7 @@ final class MakeResourceCommandTest extends KernelTestCase
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
         $client = (string) file_get_contents($this->dir.'/test-API/config/packages/paddle_client.yaml');
-        self::assertStringContainsString("auth_bearer: '%env(MY_PADDLE_TOKEN)%'", $client);
+        self::assertStringContainsString("auth_bearer: '%env(api_key:MY_PADDLE_TOKEN)%'", $client);
         self::assertStringContainsString("    env(MY_PADDLE_TOKEN): ''\n", $client);
         self::assertStringNotContainsString('PADDLE_API_KEY', $client);
         self::assertSame("OTHER=1\nMY_PADDLE_TOKEN='pdl_secret value'\n", file_get_contents($this->dir.'/.env.local'));
@@ -88,12 +89,12 @@ final class MakeResourceCommandTest extends KernelTestCase
         $tester = $this->tester();
 
         self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Acme\Orders', '--key-env' => 'ACME_TOKEN', '--output' => $this->dir], ['interactive' => false]));
-        self::assertStringContainsString("auth_bearer: '%env(ACME_TOKEN)%'", (string) file_get_contents($this->dir.'/test-API/config/packages/acme_client.yaml'));
+        self::assertStringContainsString("auth_bearer: '%env(api_key:ACME_TOKEN)%'", (string) file_get_contents($this->dir.'/test-API/config/packages/acme_client.yaml'));
         self::assertFileDoesNotExist($this->dir.'/.env.local');
 
         self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Beta\Orders', '--key-env' => 'not valid', '--output' => $this->dir], ['interactive' => false]));
         self::assertStringContainsString('"not valid" is not an environment variable name', $tester->getDisplay());
-        self::assertStringContainsString("auth_bearer: '%env(BETA_API_KEY)%'", (string) file_get_contents($this->dir.'/test-API/config/packages/beta_client.yaml'));
+        self::assertStringContainsString("auth_bearer: '%env(api_key:BETA_API_KEY)%'", (string) file_get_contents($this->dir.'/test-API/config/packages/beta_client.yaml'));
     }
 
     public function testAWiderPathShortensTheBaseUri(): void
@@ -253,6 +254,64 @@ final class MakeResourceCommandTest extends KernelTestCase
         self::assertStringContainsString('The scoped client "lemonsqueezy.client" is declared in', $tester->getDisplay());
         self::assertFileDoesNotExist($this->dir.'/test-API/config/packages/lemon_squeezy_client.yaml');
         self::assertFileDoesNotExist($this->dir.'/test-API/config/packages/lemonsqueezy_client.yaml');
+    }
+
+    public function testWritesTheKeyProviderOfTheApiAndTheProcessorRegistration(): void
+    {
+        $tester = $this->tester();
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Kagi\Search', '--endpoint' => 'https://kagi.com/api/v1/search', '--actions' => 'list', '--output' => $this->dir], ['interactive' => false]));
+        $provider = $this->dir.'/test-API/src/API/Kagi/KagiApiKeyProvider.php';
+        self::assertFileExists($provider);
+        $code = (string) file_get_contents($provider);
+        self::assertStringContainsString("namespace App\\API\\Kagi;\n", $code);
+        self::assertStringContainsString('final class KagiApiKeyProvider implements ApiKeyProviderInterface', $code);
+        self::assertStringContainsString("'KAGI_API_KEY'", $code);
+        self::assertStringContainsString('TODO', $code);
+        self::assertSame(0, $this->lint($provider), 'the generated provider is valid PHP');
+        $registration = (string) file_get_contents($this->dir.'/test-API/config/packages/api_forge_key_processor.yaml');
+        self::assertStringContainsString(ApiKeyEnvVarProcessor::class, $registration);
+        self::assertStringContainsString("auth_bearer: '%env(api_key:KAGI_API_KEY)%'", (string) file_get_contents($this->dir.'/test-API/config/packages/kagi_client.yaml'));
+
+        // Another API: its own provider, the registration is there once for all
+        $registrationBefore = $registration;
+        self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Acme\Orders', '--actions' => 'list', '--output' => $this->dir], ['interactive' => false]));
+        self::assertFileExists($this->dir.'/test-API/src/API/Acme/AcmeApiKeyProvider.php');
+        self::assertSame($registrationBefore, file_get_contents($this->dir.'/test-API/config/packages/api_forge_key_processor.yaml'));
+
+        // The provider the user has filled in is never overwritten, even by a new client in the same directory
+        file_put_contents($provider, '<?php // mine');
+        unlink($this->dir.'/test-API/config/packages/kagi_client.yaml');
+        self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Kagi\Extract', '--actions' => 'list', '--output' => $this->dir], ['interactive' => false]));
+        self::assertSame('<?php // mine', file_get_contents($provider));
+        self::assertStringContainsString('exists already', $tester->getDisplay());
+    }
+
+    public function testNoKeyProviderLeavesTheEnvironmentAlone(): void
+    {
+        $tester = $this->tester();
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Acme\Orders', '--actions' => 'list', '--no-key-provider' => true, '--output' => $this->dir], ['interactive' => false]));
+        self::assertStringContainsString("auth_bearer: '%env(ACME_API_KEY)%'", (string) file_get_contents($this->dir.'/test-API/config/packages/acme_client.yaml'));
+        self::assertFileDoesNotExist($this->dir.'/test-API/src/API/Acme/AcmeApiKeyProvider.php');
+        self::assertFileDoesNotExist($this->dir.'/test-API/config/packages/api_forge_key_processor.yaml');
+    }
+
+    public function testTheProcessorRegisteredInAnotherFileIsNotRegisteredTwice(): void
+    {
+        (new Filesystem())->dumpFile($this->dir.'/test-API/config/packages/services.yaml', "services:\n    mine:\n        class: ".str_replace('\\', '\\\\', ApiKeyEnvVarProcessor::class)."\n        tags: ['container.env_var_processor']\n");
+        $tester = $this->tester();
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Acme\Orders', '--actions' => 'list', '--output' => $this->dir], ['interactive' => false]));
+        self::assertFileExists($this->dir.'/test-API/src/API/Acme/AcmeApiKeyProvider.php');
+        self::assertFileDoesNotExist($this->dir.'/test-API/config/packages/api_forge_key_processor.yaml');
+    }
+
+    private function lint(string $file): int
+    {
+        exec(\escapeshellarg(\PHP_BINARY).' -l '.\escapeshellarg($file).' 2>&1', $output, $status);
+
+        return $status;
     }
 
     public function testRejectsAnInvalidClassNameOrAction(): void
