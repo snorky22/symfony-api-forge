@@ -3,6 +3,22 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## 0.8.0 - 2026-12-09
+
+An API key from a service of the application when the environment variable is not set.
+
+- New env var processor `api_key`: `auth_bearer: '%env(api_key:KAGI_API_KEY)%'` is the environment variable when it is
+  set and not empty, and otherwise the key `Core\Auth\ApiKeyProviderInterface::apiKey('KAGI_API_KEY')` returns (an empty
+  string when there is no key, or no provider service). Both classes are in `Core\Auth`, so they work in production
+  when the bundle is enabled in dev only; the application registers `ApiKeyEnvVarProcessor` and aliases the interface
+  to its service. For applications where each user has their own key. See "A key from a service" in
+  `docs/rest-resources.md`, in particular the limit: the value is resolved once per container, which is right for a
+  request but not for a long-running process.
+- `api-forge:call` knows the new placeholder: a key given by the provider counts as set; the variable is named without
+  the prefix when nothing gives a key. `ResourceLocatorPass` gives the command the provider service when there is one.
+- `CallCommand` takes the provider as a fifth, optional, constructor argument; nothing changes for existing clients,
+  whose `%env(NAME)%` stays as it is.
+
 ## 0.7.2 - 2026-12-09
 
 The API key: its variable named and stored by `make:resource`, checked by `call`.
