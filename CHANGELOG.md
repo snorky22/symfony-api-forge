@@ -3,6 +3,22 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## 0.9.0 - 2026-12-09
+
+The key provider of an API: written by `make:resource`, asked by the client when the variable is empty.
+
+- `api-forge:make:resource` writes, for a new client, `src/API/<Vendor>/<Vendor>ApiKeyProvider.php` (an
+  `ApiKeyProviderInterface` with a TODO, tagged by its own `#[AutoconfigureTag]`) and the client configuration now
+  reads `auth_bearer: '%env(api_key:NAME)%'`. The env var processor is registered once, in
+  `config/packages/api_forge_key_processor.yaml`, unless a YAML file of `config/` has it already. Nothing is
+  overwritten; `--no-key-provider` keeps the plain `%env(NAME)%`.
+- **Breaking, for the 0.8.0 setup:** providers are no longer one aliased service. `ApiKeyEnvVarProcessor` takes every
+  service tagged `api_forge.api_key_provider` (`ApiKeyProviderInterface::TAG`) and uses the first non-empty key; the
+  environment variable still wins. A single application-wide provider is tagged the same way instead of being
+  aliased, and answers `null` for names that are not its own.
+- `api-forge:call` and `ResourceLocatorPass` use the tagged providers (`CallCommand`'s fifth argument is now an
+  iterable of providers).
+
 ## 0.8.0 - 2026-12-09
 
 An API key from a service of the application when the environment variable is not set.
