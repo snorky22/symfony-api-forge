@@ -3,6 +3,8 @@
 namespace Snorky22\ApiForge\Command;
 
 use Snorky22\ApiForge\Core\AbstractResource;
+use Snorky22\ApiForge\Core\Auth\ApiKeyEnvVarProcessor;
+use Snorky22\ApiForge\Core\Auth\ApiKeyProviderInterface;
 use Snorky22\ApiForge\Core\ApiException;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -35,13 +37,15 @@ final class CallCommand
      * @param ServiceLocator<AbstractResource> $resources   the API resources, by class
      * @param array<string, string>            $unavailable the resources depending on a missing service: class => service
      * @param array<string, array<string, string>> $credentials the environment variables the client of a resource authenticates
-     *                                                          with: class => name => default
+     *                                                          with: class => name => default ("api_key:NAME" for a
+     *                                                          variable the ApiKeyProviderInterface service can replace)
      */
     public function __construct(
         private readonly ServiceLocator $resources,
         private readonly string $namespace,
         private readonly array $unavailable = [],
         private readonly array $credentials = [],
+        private readonly ?ApiKeyProviderInterface $apiKeyProvider = null,
     ) {
     }
 
@@ -176,8 +180,12 @@ final class CallCommand
     {
         $empty = [];
         foreach ($this->credentials[$class] ?? [] as $name => $default) {
+            // "api_key:NAME": the client reads NAME, and asks the key provider of the application when it is empty
+            $provided = str_starts_with($name, ApiKeyEnvVarProcessor::PREFIX.':');
+            $name = $provided ? substr($name, \strlen(ApiKeyEnvVarProcessor::PREFIX) + 1) : $name;
             $value = $_SERVER[$name] ?? $_ENV[$name] ?? getenv($name);
-            if ('' === $default && (false === $value || '' === trim((string) $value))) {
+            if ('' === $default && (false === $value || '' === trim((string) $value))
+                && !($provided && '' !== trim((string) $this->apiKeyProvider?->apiKey($name)))) {
                 $empty[] = $name;
             }
         }

@@ -177,7 +177,7 @@ final class ApiForgeBundle extends AbstractBundle
         $services->set(ApiGenerateCommand::class);
         // The resources are given by ResourceLocatorPass
         $services->set(CallCommand::class)
-            ->args([null, $config['rest']['namespace'], [], []]);
+            ->args([null, $config['rest']['namespace'], [], [], null]);
         $services->set(ResourceMaker::class);
         $services->set(WebhookMaker::class);
         $services->set(MakeWebhookCommand::class)

@@ -106,6 +106,64 @@ When it writes the client, the command asks where the key lives:
   401. For production, a Symfony secret works too: `bin/console secrets:set PADDLE_API_KEY` and
   `%env(secret:PADDLE_API_KEY)%` (that form is not checked by `api-forge:call`).
 
+### A key from a service, when the variable is not set
+
+For an application where the key is not the same for everyone (each user brings their own, kept in the database),
+the client can ask a service of the application when the environment variable has no value: write the placeholder
+with the `api_key` processor.
+
+```yaml
+# config/packages/kagi_client.yaml
+framework:
+    http_client:
+        scoped_clients:
+            kagi.client:
+                base_uri: 'https://kagi.com/api/v1/'
+                auth_bearer: '%env(api_key:KAGI_API_KEY)%'   # was '%env(KAGI_API_KEY)%'
+```
+
+`%env(api_key:KAGI_API_KEY)%` is the environment variable `KAGI_API_KEY` when it is set and not empty (so a
+developer's `.env.local` still works, and wins), and otherwise what your `ApiKeyProviderInterface` service returns for
+the name `KAGI_API_KEY`:
+
+```php
+use Snorky22\ApiForge\Core\Auth\ApiKeyProviderInterface;
+
+final class UserApiKeys implements ApiKeyProviderInterface
+{
+    public function __construct(private readonly Security $security, private readonly UserApiKeyRepository $keys) {}
+
+    public function apiKey(string $name): ?string
+    {
+        // "KAGI_API_KEY" is the name written in the client configuration: map it to whatever you store
+        $user = $this->security->getUser();
+
+        return $user ? $this->keys->keyOf($user, 'kagi') : null;   // null: no key, as with an empty variable
+    }
+}
+```
+
+Both classes belong to the runtime (`Core\Auth`), not to the bundle, so they work in production when the bundle is
+enabled in dev only. Register them in the application:
+
+```yaml
+# config/services.yaml
+services:
+    Snorky22\ApiForge\Core\Auth\ApiKeyEnvVarProcessor: ~    # autoconfigured as an env var processor
+    Snorky22\ApiForge\Core\Auth\ApiKeyProviderInterface: '@App\Security\UserApiKeys'
+```
+
+- Without a provider service the processor is the environment variable and nothing else (an empty string when it has
+  no value), so the placeholder can be written before the service exists.
+- The resource classes still never handle the key. `api-forge:call` counts a key from the provider as a key; from the
+  command line there is no logged-in user, so a provider that depends on one answers `null` and the command says the
+  variable is empty.
+- **One key per container.** Symfony resolves an environment variable once, when the service that uses it is created.
+  In a request that is right: the client gets the key of the user of that request. In a long-running process (a
+  Messenger worker, FrankenPHP in worker mode) the first key resolved would stay, for every later user. There, give the
+  key with each call instead: `$client->withOptions(['auth_bearer' => $key])` (the original client, with its own key,
+  is not changed).
+
 The class has the interfaces and traits of the chosen actions, the constructor on the client, the path, and TODOs
 for what only the docs can tell: the shapes start as `array<string, mixed>`, to replace with the keys you use, and
 a commented example shows where to add the API's other actions. Each answer can be given as an option instead
@@ -254,7 +312,8 @@ bin/console api-forge:call            # asks: the resource (autocompleted), the 
   `null`), else text. Those not given are asked; an empty answer leaves an optional one to its default.
 - When the client authenticates with an environment variable (`%env(NAME)%` in `auth_bearer`, `auth_basic` or a
   credential header) that is empty, the command stops before the request: `The API key is not set … Set it in
-  .env.local: NAME=...`.
+  .env.local: NAME=...`. With `%env(api_key:NAME)%` a key returned by the application's `ApiKeyProviderInterface`
+  service counts as set.
 - An error of the API is printed with its status and its body. An iterator (`iterate()`) prints its first 20 items
   (`--max`).
 - A resource whose client is not declared yet is left out, with the missing service said: the container still

@@ -3,6 +3,8 @@
 namespace Snorky22\ApiForge\DependencyInjection;
 
 use Snorky22\ApiForge\Command\CallCommand;
+use Snorky22\ApiForge\Core\Auth\ApiKeyEnvVarProcessor;
+use Snorky22\ApiForge\Core\Auth\ApiKeyProviderInterface;
 use Symfony\Component\DependencyInjection\Argument\ArgumentInterface;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
@@ -18,7 +20,8 @@ use Symfony\Component\DependencyInjection\Reference;
  *
  * Also gives, for each resource, the environment variables its scoped client authenticates with (auth_bearer, auth_basic,
  * credential headers) and their defaults, so that api-forge:call can say a key is missing instead of sending a request
- * doomed to a 401.
+ * doomed to a 401. A variable read as `%env(api_key:NAME)%` (see ApiKeyEnvVarProcessor) is given as "api_key:NAME": the
+ * command also asks the ApiKeyProviderInterface service of the application, which the pass gives it when there is one.
  *
  * Runs before the removing passes, when the autowired arguments are references.
  */
@@ -51,12 +54,16 @@ final class ResourceLocatorPass implements CompilerPassInterface
             ->replaceArgument(0, ServiceLocatorTagPass::register($container, $available))
             ->replaceArgument(2, $missing)
             ->replaceArgument(3, $credentials);
+        // Not by position: the bundle's definition has no placeholder for it
+        $container->getDefinition(CallCommand::class)
+            ->setArgument(4, new Reference(ApiKeyProviderInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE));
     }
 
     /**
      * The environment variables the scoped clients a definition uses authenticate with, with their default (what the
-     * "env(NAME)" parameter says, "" when it declares none). Only the plain "%env(NAME)%" and "%env(string:NAME)%" are
-     * read: others (secret:, file:, json:…) cannot be checked from the environment.
+     * "env(NAME)" parameter says, "" when it declares none). Only the plain "%env(NAME)%", "%env(string:NAME)%" and
+     * "%env(api_key:NAME)%" are read (the last one is given as "api_key:NAME"): others (secret:, file:, json:…) cannot be
+     * checked from the environment.
      *
      * @return array<string, string> name => default
      */
@@ -74,11 +81,11 @@ final class ResourceLocatorPass implements CompilerPassInterface
             array_push($queue, ...self::references($client));
             foreach (self::credentialValues($client->getArguments()) as $value) {
                 // The container has replaced "%env(NAME)%" with a placeholder
-                if (preg_match_all('/%env\((?:string:)?([A-Za-z_][A-Za-z0-9_]*)\)%/', (string) $container->resolveEnvPlaceholders($value), $matches)) {
-                    foreach ($matches[1] as $name) {
+                if (preg_match_all('/%env\(((?:string:|'.ApiKeyEnvVarProcessor::PREFIX.':)?)([A-Za-z_][A-Za-z0-9_]*)\)%/', (string) $container->resolveEnvPlaceholders($value), $matches, \PREG_SET_ORDER)) {
+                    foreach ($matches as [, $prefix, $name]) {
                         // The raw default: getParameter() would give a placeholder for a variable in use
                         $default = $container->getParameterBag()->all()['env('.$name.')'] ?? '';
-                        $variables[$name] = \is_scalar($default) && !str_contains((string) $default, '%') ? (string) $default : 'set';
+                        $variables[ApiKeyEnvVarProcessor::PREFIX.':' === $prefix ? $prefix.$name : $name] = \is_scalar($default) && !str_contains((string) $default, '%') ? (string) $default : 'set';
                     }
                 }
             }

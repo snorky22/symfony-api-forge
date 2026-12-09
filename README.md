@@ -56,7 +56,8 @@ return [
 
 The bundle provides the `api-forge:*` commands. The generated code only depends on the runtime classes of
 the package (`Snorky22\ApiForge\Core`), so the bundle can be enabled in the dev environment only
-(`['dev' => true]`).
+(`['dev' => true]`). The same goes for `Core\Auth`, which lets a client take its API key from a service of the
+application when the environment variable is not set ([docs](docs/rest-resources.md#a-key-from-a-service-when-the-variable-is-not-set)).
 
 To receive webhooks, the `/webhook/{type}` route of the Symfony Webhook component must be imported; the
 Flex recipe of `symfony/webhook` adds it (`config/routes/webhook.yaml`). For asynchronous processing,

@@ -4,6 +4,7 @@
 parameters:
     level: 6
     paths:
+        - src/Core/Auth
         - src/Core/Rest
         - src/Dev/ConfigDeclarations.php
         - src/DependencyInjection/ResourceLocatorPass.php
@@ -13,11 +14,13 @@ parameters:
         - src/Command/MakeWebhookCommand.php
         - src/Core/Webhook
         - src/Dev/Webhook/WebhookMaker.php
+        - tests/Core/Auth
         - tests/Core/Rest
         - tests/Dev/ConfigDeclarationsTest.php
         - tests/DependencyInjection
         - tests/Dev/Rest
         - tests/Command/CallCommandTest.php
+        - tests/Command/CallCommandKeyProviderTest.php
         - tests/Command/MakeResourceCommandTest.php
         - tests/Command/MakeWebhookCommandTest.php
         - tests/Dev/Webhook/WebhookMakerTest.php
