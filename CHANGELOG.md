@@ -3,7 +3,7 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
-## Unreleased
+## 0.7.2 - 2026-12-09
 
 The API key: its variable named and stored by `make:resource`, checked by `call`.
 
