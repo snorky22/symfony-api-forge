@@ -61,6 +61,7 @@ final class MakeResourceCommand
         #[Option('Comma-separated actions: list, get, create, update, delete (default: list,get)')] ?string $actions = null,
         #[Option('Key wrapping the responses, e.g. "data" (default: none)')] ?string $envelope = null,
         #[Option('URL of the API docs for this resource')] ?string $docs = null,
+        #[Option('Environment variable holding the API key, sent as "Authorization: Bearer" (default: from the client, "PADDLE_API_KEY")')] ?string $keyEnv = null,
         #[Option('Project directory to write into (default: this project)')] ?string $output = null,
     ): int {
         $interactive = $input->isInteractive();
@@ -85,7 +86,7 @@ final class MakeResourceCommand
 
         $file = $this->sourceRoot($output).'/'.str_replace('\\', '/', $class).'.php';
         if (file_exists($file)) {
-            return $this->addActions($io, $interactive, $file, $this->namespace.'\\'.$class, $actions, $envelope, $endpoint, $output);
+            return $this->addActions($io, $interactive, $file, $this->namespace.'\\'.$class, $actions, $envelope, $endpoint, $output, $keyEnv);
         }
 
         if (null === $endpoint && $interactive) {
@@ -133,7 +134,7 @@ final class MakeResourceCommand
         if (null !== $other = self::otherCase(rtrim($output ?? $this->projectDir, '/'), trim($this->sourceDir, '/'))) {
             $io->warning(\sprintf('The directory is "%s", not "%s": the file system ignores the case here, a case-sensitive one (Linux) would not find the class. Rename the directory, or set api_forge.rest.source_dir.', $other, trim($this->sourceDir, '/')));
         }
-        $this->writeClientConfiguration($io, $output, $client, $endpoint, trim($path, '/'));
+        $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, trim($path, '/'), $keyEnv);
         $io->text(\sprintf('Next: fill the TODOs of %s (the keys you use).', basename($file)));
 
         return Command::SUCCESS;
@@ -175,7 +176,7 @@ final class MakeResourceCommand
      * The class exists: asks for its endpoint when it does not record one, and adds the actions it does not have
      * yet, chosen among them.
      */
-    private function addActions(SymfonyStyle $io, bool $interactive, string $file, string $class, ?string $actions, ?string $envelope, ?string $endpoint, ?string $output): int
+    private function addActions(SymfonyStyle $io, bool $interactive, string $file, string $class, ?string $actions, ?string $envelope, ?string $endpoint, ?string $output, ?string $keyEnv): int
     {
         $code = $original = (string) file_get_contents($file);
         try {
@@ -248,7 +249,7 @@ final class MakeResourceCommand
         $client = $this->maker->clientIn($code) ?? $this->maker->defaultClient($class);
         $endpoint ??= $recorded;
         if ($code === $original) {
-            $this->writeClientConfiguration($io, $output, $client, $endpoint, $this->maker->pathIn($code));
+            $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, $this->maker->pathIn($code), $keyEnv);
             $io->success('Nothing to change in the class.');
 
             return Command::SUCCESS;
@@ -265,7 +266,7 @@ final class MakeResourceCommand
         if ([] !== $list) {
             $io->text('Fill the new TODO shapes (array<string, mixed>) with the keys you use.');
         }
-        $this->writeClientConfiguration($io, $output, $client, $endpoint, $this->maker->pathIn($code));
+        $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, $this->maker->pathIn($code), $keyEnv);
 
         return Command::SUCCESS;
     }
@@ -291,7 +292,7 @@ final class MakeResourceCommand
      * Writes the configuration of the scoped client, unless a file of the configuration directory declares it; fills
      * in the base URI of a file written without it.
      */
-    private function writeClientConfiguration(SymfonyStyle $io, ?string $output, string $client, ?string $endpoint, ?string $path): void
+    private function writeClientConfiguration(SymfonyStyle $io, bool $interactive, ?string $output, string $client, ?string $endpoint, ?string $path, ?string $keyEnv): void
     {
         $directory = rtrim($output ?? $this->projectDir, '/').'/'.trim($this->configDir, '/');
         $file = $directory.'/'.$this->maker->clientFile($client);
@@ -311,9 +312,48 @@ final class MakeResourceCommand
 
             return;
         }
-        (new Filesystem())->dumpFile($file, $this->maker->clientConfiguration($client, $baseUri));
+        if (null !== $keyEnv && !$this->maker->isEnvName($keyEnv)) {
+            $io->warning(\sprintf('"%s" is not an environment variable name (capitals, digits and underscores): "%s" is used.', $keyEnv, $this->maker->envVariable($client)));
+            $keyEnv = null;
+        }
+        $keyEnv ??= $interactive ? $io->ask('Environment variable holding the API key, sent as "Authorization: Bearer <key>"', $this->maker->envVariable($client), function (?string $value): string {
+            $value = trim((string) $value);
+            if (!$this->maker->isEnvName($value)) {
+                throw new \InvalidArgumentException('Capitals, digits and underscores only, e.g. PADDLE_API_KEY.');
+            }
+
+            return $value;
+        }) : $this->maker->envVariable($client);
+        (new Filesystem())->dumpFile($file, $this->maker->clientConfiguration($client, $baseUri, $keyEnv));
         $io->success(\sprintf('Written: %s (the scoped client "%s"%s)', $file, $client, null === $baseUri ? ', its base URI to fill in' : ''));
-        $io->text(\sprintf('Set its API key in the environment, e.g. in .env.local: %s=... (and %s for another base URI, e.g. a sandbox).', $this->maker->envVariable($client), $this->maker->envVariable($client, 'BASE_URI')));
+        $this->askForKey($io, $interactive, $output, $keyEnv, $this->maker->envVariable($client, 'BASE_URI'));
+    }
+
+    /**
+     * Offers to store the API key in .env.local (git-ignored), where the client reads it: asked hidden, empty to do it
+     * later by hand.
+     */
+    private function askForKey(SymfonyStyle $io, bool $interactive, ?string $output, string $variable, string $baseUriVariable): void
+    {
+        $root = rtrim($output ?? $this->projectDir, '/');
+        $file = $root.'/.env.local';
+        if ($interactive) {
+            $question = new Question(\sprintf('API key, stored in .env.local as %s (hidden; empty: you set it yourself)', $variable));
+            $question->setHidden(true);
+            $key = trim((string) $io->askQuestion($question));
+            if ('' !== $key) {
+                (new Filesystem())->dumpFile($file, $this->maker->withEnvVariable(is_file($file) ? (string) file_get_contents($file) : '', $variable, $key));
+                $io->text(\sprintf('%s written in %s.', $variable, $file));
+                $ignore = is_file($root.'/.gitignore') ? (string) file_get_contents($root.'/.gitignore') : '';
+                if (!str_contains($ignore, '.env.local')) {
+                    $io->warning('.env.local is not in .gitignore: add it, so that the key is not committed.');
+                }
+                $io->text(\sprintf('Requests carry "Authorization: Bearer <%s>". For another base URI (a sandbox), set %s in .env.local.', $variable, $baseUriVariable));
+
+                return;
+            }
+        }
+        $io->text(\sprintf('Set its API key in the environment, e.g. in .env.local: %s=... (and %s for another base URI, e.g. a sandbox). api-forge:call refuses to send a request while it is empty.', $variable, $baseUriVariable));
     }
 
     /**

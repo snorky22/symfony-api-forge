@@ -53,6 +53,49 @@ final class MakeResourceCommandTest extends KernelTestCase
         self::assertStringContainsString('PADDLE_API_KEY=...', $tester->getDisplay());
     }
 
+    public function testAsksTheKeyVariableAndStoresTheKey(): void
+    {
+        $tester = $this->tester();
+        (new Filesystem())->dumpFile($this->dir.'/.env.local', "OTHER=1\n");
+        // class, endpoint, path, client, actions, envelope, docs, then the variable of the key and the key
+        $tester->setInputs(['Paddle\Prices', 'api.paddle.com/prices', '', '', 'list', '', '', 'MY_PADDLE_TOKEN', 'pdl_secret value']);
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
+        $client = (string) file_get_contents($this->dir.'/test-API/config/packages/paddle_client.yaml');
+        self::assertStringContainsString("auth_bearer: '%env(MY_PADDLE_TOKEN)%'", $client);
+        self::assertStringContainsString("    env(MY_PADDLE_TOKEN): ''\n", $client);
+        self::assertStringNotContainsString('PADDLE_API_KEY', $client);
+        self::assertSame("OTHER=1\nMY_PADDLE_TOKEN='pdl_secret value'\n", file_get_contents($this->dir.'/.env.local'));
+        self::assertStringContainsString('Authorization: Bearer <MY_PADDLE_TOKEN>', $tester->getDisplay());
+        self::assertStringContainsString('.env.local is not in .gitignore', $tester->getDisplay());
+        // the key itself is never printed
+        self::assertStringNotContainsString('pdl_secret', $tester->getDisplay());
+    }
+
+    public function testAnEmptyKeyIsLeftToTheUser(): void
+    {
+        $tester = $this->tester();
+        $tester->setInputs(['Paddle\Prices', 'api.paddle.com/prices', '', '', 'list', '', '', '', '']);
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
+        self::assertFileDoesNotExist($this->dir.'/.env.local');
+        self::assertStringContainsString('PADDLE_API_KEY=...', $tester->getDisplay());
+        self::assertStringContainsString('api-forge:call refuses to send a request while it is empty', $tester->getDisplay());
+    }
+
+    public function testKeyVariableAsAnOption(): void
+    {
+        $tester = $this->tester();
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Acme\Orders', '--key-env' => 'ACME_TOKEN', '--output' => $this->dir], ['interactive' => false]));
+        self::assertStringContainsString("auth_bearer: '%env(ACME_TOKEN)%'", (string) file_get_contents($this->dir.'/test-API/config/packages/acme_client.yaml'));
+        self::assertFileDoesNotExist($this->dir.'/.env.local');
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Beta\Orders', '--key-env' => 'not valid', '--output' => $this->dir], ['interactive' => false]));
+        self::assertStringContainsString('"not valid" is not an environment variable name', $tester->getDisplay());
+        self::assertStringContainsString("auth_bearer: '%env(BETA_API_KEY)%'", (string) file_get_contents($this->dir.'/test-API/config/packages/beta_client.yaml'));
+    }
+
     public function testAWiderPathShortensTheBaseUri(): void
     {
         $tester = $this->tester();

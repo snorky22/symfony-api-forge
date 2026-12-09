@@ -34,11 +34,14 @@ final class CallCommand
     /**
      * @param ServiceLocator<AbstractResource> $resources   the API resources, by class
      * @param array<string, string>            $unavailable the resources depending on a missing service: class => service
+     * @param array<string, array<string, string>> $credentials the environment variables the client of a resource authenticates
+     *                                                          with: class => name => default
      */
     public function __construct(
         private readonly ServiceLocator $resources,
         private readonly string $namespace,
         private readonly array $unavailable = [],
+        private readonly array $credentials = [],
     ) {
     }
 
@@ -91,6 +94,17 @@ final class CallCommand
         }
         if (null === $method || !isset($methods[$method])) {
             $io->error(\sprintf('Unknown method "%s". Known: %s.', $method, implode(', ', array_keys($methods))));
+
+            return Command::FAILURE;
+        }
+
+        if ([] !== $empty = $this->emptyCredentials($service::class)) {
+            $io->error(\sprintf(
+                "The API key is not set: the client of %s authenticates with %s, which is empty, so the request would be refused (401).\nSet it in .env.local (git-ignored): %s=...",
+                $this->relative($service::class),
+                implode(', ', $empty),
+                $empty[0],
+            ));
 
             return Command::FAILURE;
         }
@@ -150,6 +164,25 @@ final class CallCommand
         }
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * The environment variables the client of a resource authenticates with that are empty (neither set nor given a
+     * default by an "env(NAME)" parameter).
+     *
+     * @return list<string>
+     */
+    private function emptyCredentials(string $class): array
+    {
+        $empty = [];
+        foreach ($this->credentials[$class] ?? [] as $name => $default) {
+            $value = $_SERVER[$name] ?? $_ENV[$name] ?? getenv($name);
+            if ('' === $default && (false === $value || '' === trim((string) $value))) {
+                $empty[] = $name;
+            }
+        }
+
+        return $empty;
     }
 
     /**

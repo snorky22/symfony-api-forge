@@ -16,6 +16,10 @@ use Symfony\Component\DependencyInjection\Reference;
  * not exist (e.g. a scoped client not declared yet): kept, they would stop the container from compiling, while an
  * unused service is otherwise removed silently. Those are given with the missing service, to be said.
  *
+ * Also gives, for each resource, the environment variables its scoped client authenticates with (auth_bearer, auth_basic,
+ * credential headers) and their defaults, so that api-forge:call can say a key is missing instead of sending a request
+ * doomed to a 401.
+ *
  * Runs before the removing passes, when the autowired arguments are references.
  */
 final class ResourceLocatorPass implements CompilerPassInterface
@@ -26,7 +30,7 @@ final class ResourceLocatorPass implements CompilerPassInterface
             return;
         }
 
-        $available = $missing = [];
+        $available = $missing = $credentials = [];
         foreach (array_keys($container->findTaggedServiceIds('api_forge.resource')) as $id) {
             $definition = $container->getDefinition($id);
             if ($definition->isAbstract()) {
@@ -36,13 +40,98 @@ final class ResourceLocatorPass implements CompilerPassInterface
                 $missing[$id] = $absent;
             } else {
                 $available[$id] = new Reference($id);
+                if ([] !== $variables = self::credentials($container, $definition)) {
+                    $credentials[$id] = $variables;
+                }
             }
         }
 
         // By position: the named arguments are resolved before this pass
         $container->getDefinition(CallCommand::class)
             ->replaceArgument(0, ServiceLocatorTagPass::register($container, $available))
-            ->replaceArgument(2, $missing);
+            ->replaceArgument(2, $missing)
+            ->replaceArgument(3, $credentials);
+    }
+
+    /**
+     * The environment variables the scoped clients a definition uses authenticate with, with their default (what the
+     * "env(NAME)" parameter says, "" when it declares none). Only the plain "%env(NAME)%" and "%env(string:NAME)%" are
+     * read: others (secret:, file:, json:…) cannot be checked from the environment.
+     *
+     * @return array<string, string> name => default
+     */
+    private static function credentials(ContainerBuilder $container, Definition $definition): array
+    {
+        $variables = [];
+        // The client is wrapped (UriTemplateHttpClient around ScopingHttpClient, "<id>.scoping"): the services are followed
+        $queue = self::references($definition);
+        for ($seen = []; null !== $id = array_shift($queue);) {
+            if (isset($seen[$id]) || !$container->hasDefinition($id) && !$container->hasAlias($id)) {
+                continue;
+            }
+            $seen[$id] = true;
+            $client = $container->findDefinition($id);
+            array_push($queue, ...self::references($client));
+            foreach (self::credentialValues($client->getArguments()) as $value) {
+                // The container has replaced "%env(NAME)%" with a placeholder
+                if (preg_match_all('/%env\((?:string:)?([A-Za-z_][A-Za-z0-9_]*)\)%/', (string) $container->resolveEnvPlaceholders($value), $matches)) {
+                    foreach ($matches[1] as $name) {
+                        // The raw default: getParameter() would give a placeholder for a variable in use
+                        $default = $container->getParameterBag()->all()['env('.$name.')'] ?? '';
+                        $variables[$name] = \is_scalar($default) && !str_contains((string) $default, '%') ? (string) $default : 'set';
+                    }
+                }
+            }
+        }
+
+        return $variables;
+    }
+
+    /**
+     * The services a value of a definition refers to.
+     *
+     * @return list<string>
+     */
+    private static function references(mixed $value): array
+    {
+        if ($value instanceof Reference) {
+            return [(string) $value];
+        }
+        if ($value instanceof Definition) {
+            $value = [$value->getArguments(), $value->getProperties(), array_column($value->getMethodCalls(), 1)];
+        } elseif ($value instanceof ArgumentInterface) {
+            $value = $value->getValues();
+        }
+
+        $references = [];
+        foreach (\is_array($value) ? $value : [] as $item) {
+            array_push($references, ...self::references($item));
+        }
+
+        return $references;
+    }
+
+    /**
+     * The strings under the authentication options of a scoped client's arguments (auth_bearer, auth_basic) and under
+     * its headers that carry a credential (Authorization, X-Api-Key…).
+     *
+     * @return list<string>
+     */
+    private static function credentialValues(mixed $value, bool $credential = false): array
+    {
+        if (\is_string($value)) {
+            return $credential ? [$value] : [];
+        }
+        if (!\is_array($value)) {
+            return [];
+        }
+        $found = [];
+        foreach ($value as $key => $item) {
+            $isCredential = $credential || \in_array($key, ['auth_bearer', 'auth_basic'], true) || \is_string($key) && 1 === preg_match('/auth|key|token|secret/i', $key) && \is_string($item);
+            $found = [...$found, ...self::credentialValues($item, $isCredential)];
+        }
+
+        return $found;
     }
 
     /**

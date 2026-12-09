@@ -181,6 +181,35 @@ final class ResourceMakerTest extends TestCase
         self::assertSame("<?php\n\n/**\n * Endpoint: https://x.test/a\n */\nfinal class A extends AbstractRestResource\n{\n}\n", $maker->withEndpoint("<?php\n\nfinal class A extends AbstractRestResource\n{\n}\n", 'https://x.test/a'));
     }
 
+    public function testClientConfigurationWithAnotherKeyVariable(): void
+    {
+        $maker = new ResourceMaker();
+        $config = Yaml::parse($maker->clientConfiguration('paddle.client', 'https://api.paddle.com/', 'MY_PADDLE_TOKEN'));
+
+        self::assertSame('%env(MY_PADDLE_TOKEN)%', $config['framework']['http_client']['scoped_clients']['paddle.client']['auth_bearer']);
+        self::assertSame(['env(PADDLE_BASE_URI)' => 'https://api.paddle.com/', 'env(MY_PADDLE_TOKEN)' => ''], $config['parameters']);
+        self::assertTrue($maker->isEnvName('MY_PADDLE_TOKEN'));
+        self::assertFalse($maker->isEnvName('my-token'));
+        self::assertFalse($maker->isEnvName(''));
+    }
+
+    public function testWithEnvVariable(): void
+    {
+        $maker = new ResourceMaker();
+
+        self::assertSame("A_KEY=abc123\n", $maker->withEnvVariable('', 'A_KEY', 'abc123'));
+        self::assertSame("OTHER=1\nA_KEY=abc\n", $maker->withEnvVariable('OTHER=1', 'A_KEY', 'abc'));
+        // replaced, not duplicated; the others are kept
+        self::assertSame("A=1\nA_KEY=new\nB=2\n", $maker->withEnvVariable("A=1\nA_KEY=old\nB=2\n", 'A_KEY', 'new'));
+        // a name that only ends the same is not touched
+        self::assertSame("XA_KEY=1\nA_KEY=v\n", $maker->withEnvVariable("XA_KEY=1\n", 'A_KEY', 'v'));
+        // quoted when needed
+        self::assertSame("A_KEY='a b#c'\n", $maker->withEnvVariable('', 'A_KEY', 'a b#c'));
+        self::assertSame("A_KEY=\"it's \\\$x\"\n", $maker->withEnvVariable('', 'A_KEY', "it's \$x"));
+        // a value with "$" or "\\" replaces a line intact
+        self::assertSame("A_KEY='pa\$\$\\1'\n", $maker->withEnvVariable("A_KEY=old\n", 'A_KEY', 'pa$$\\1'));
+    }
+
     public function testClientConfiguration(): void
     {
         $maker = new ResourceMaker();

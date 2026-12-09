@@ -3,6 +3,17 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## Unreleased
+
+The API key: its variable named and stored by `make:resource`, checked by `call`.
+
+- `api-forge:make:resource` asks for the name of the environment variable holding the API key (`--key-env`; default
+  from the client, `PADDLE_API_KEY`), writes it in the client configuration (`auth_bearer`: the HTTP client sends
+  `Authorization: Bearer <key>`), then offers to store the key in `.env.local` (hidden input, never printed; a
+  warning when `.env.local` is not in `.gitignore`).
+- `api-forge:call` stops before sending a request when an environment variable its client authenticates with
+  (`auth_bearer`, `auth_basic`, a credential header) is empty, and names it, instead of a bare 401.
+
 ## 0.7.1 - 2026-11-25
 
 The URL to give the provider, and explicit TODOs in the generated webhook consumers.

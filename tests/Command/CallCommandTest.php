@@ -16,6 +16,18 @@ final class CallCommandTest extends KernelTestCase
 {
     private const CUSTOMERS = 'App\Api\LemonSqueezy\Generated\Resource\Customers';
 
+    protected function setUp(): void
+    {
+        // A key is set (the client of the example authenticates with it); testAnEmptyKeyStopsBeforeTheRequest() unsets it
+        $_SERVER['LEMONSQUEEZY_API_KEY'] = 'test-key';
+    }
+
+    protected function tearDown(): void
+    {
+        unset($_SERVER['LEMONSQUEEZY_API_KEY']);
+        parent::tearDown();
+    }
+
     private function tester(): CommandTester
     {
         return new CommandTester((new Application(self::bootKernel()))->find('api-forge:call'));
@@ -49,6 +61,17 @@ final class CallCommandTest extends KernelTestCase
         self::assertSame(Command::SUCCESS, $tester->execute(['class' => self::CUSTOMERS]));
         self::assertStringContainsString('$id (string|int)', $tester->getDisplay());
         self::assertSame(['GET https://api.lemonsqueezy.com/v1/customers/abc'], self::api()->urls);
+    }
+
+    public function testAnEmptyKeyStopsBeforeTheRequest(): void
+    {
+        $tester = $this->tester();
+        $_SERVER['LEMONSQUEEZY_API_KEY'] = '';
+
+        self::assertSame(Command::FAILURE, $tester->execute(['class' => self::CUSTOMERS, 'method' => 'list'], ['interactive' => false]));
+        self::assertStringContainsString('LEMONSQUEEZY_API_KEY', $tester->getDisplay());
+        self::assertStringContainsString('.env.local', $tester->getDisplay());
+        self::assertSame([], self::api()->urls);
     }
 
     public function testAnErrorOfTheApi(): void

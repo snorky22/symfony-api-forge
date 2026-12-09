@@ -80,8 +80,31 @@ PADDLE_BASE_URI=https://sandbox-api.paddle.com/
 PADDLE_API_KEY=...
 ```
 
-The key is empty by default, so that the application boots without it. Without an endpoint, the base URI is a placeholder marked TODO, filled in when the endpoint is given
-later.
+The key is empty by default, so that the application boots without it. Without an endpoint, the base URI is a placeholder
+marked TODO, filled in when the endpoint is given later.
+
+### The API key
+
+When it writes the client, the command asks where the key lives:
+
+```
+ Environment variable holding the API key, sent as "Authorization: Bearer <key>" [PADDLE_API_KEY]:
+ > 
+ API key, stored in .env.local as PADDLE_API_KEY (hidden; empty: you set it yourself):
+ > 
+```
+
+- The first answer is the **name** of the environment variable (capitals, digits, underscores; `--key-env` gives it
+  without a question). It is written in the client configuration as `auth_bearer: '%env(NAME)%'`: Symfony's HTTP client
+  then sends `Authorization: Bearer <value>` with every request, so the resource classes never handle the key.
+- The second answer is the key itself. It is asked hidden, written to `.env.local` as `NAME=...` (a line already
+  there is replaced, the others are kept) and never printed. Leave it empty to write the line yourself. Check that
+  `.env.local` is git-ignored: the command warns when `.gitignore` does not mention it.
+- Another scheme than a bearer token (`auth_basic`, a header such as `X-Api-Key`) is a line to change in the client
+  file, which is yours to edit; the variable stays the same.
+- While the variable is empty, `api-forge:call` refuses to send the request and names it, instead of showing a bare
+  401. For production, a Symfony secret works too: `bin/console secrets:set PADDLE_API_KEY` and
+  `%env(secret:PADDLE_API_KEY)%` (that form is not checked by `api-forge:call`).
 
 The class has the interfaces and traits of the chosen actions, the constructor on the client, the path, and TODOs
 for what only the docs can tell: the shapes start as `array<string, mixed>`, to replace with the keys you use, and
@@ -229,6 +252,9 @@ bin/console api-forge:call            # asks: the resource (autocompleted), the 
 - The class is relative to `App\API`, or fully qualified (the generated resources are listed too).
 - The arguments are the method's, in order: JSON when they read as such (`{…}`, `[…]`, numbers, `true`, `false`,
   `null`), else text. Those not given are asked; an empty answer leaves an optional one to its default.
+- When the client authenticates with an environment variable (`%env(NAME)%` in `auth_bearer`, `auth_basic` or a
+  credential header) that is empty, the command stops before the request: `The API key is not set … Set it in
+  .env.local: NAME=...`.
 - An error of the API is printed with its status and its body. An iterator (`iterate()`) prints its first 20 items
   (`--max`).
 - A resource whose client is not declared yet is left out, with the missing service said: the container still

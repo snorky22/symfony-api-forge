@@ -178,10 +178,12 @@ bin/console api-forge:make:resource [<class>] [--actions=list,get] [--no-interac
 | `--actions` | `list,get` | Comma-separated: `list`, `get`, `create`, `update`, `delete`; empty for none |
 | `--envelope` | none | Key wrapping the responses, e.g. `data` |
 | `--docs` | none | URL of the API docs, written as `@see` |
+| `--key-env` | asked, default from the client (`PADDLE_API_KEY`) | Environment variable holding the API key, sent as `Authorization: Bearer <key>` |
 | `--output` | this project | Project directory to write into |
 
 The scoped client is written to `api_forge.rest.config_dir` (`config/packages/<client>.yaml`, e.g. `paddle_client.yaml`)
-unless a YAML file there declares it already.
+unless a YAML file there declares it already. When it writes it, the command asks for the name of the environment
+variable holding the API key, then offers to store the key in `.env.local` (hidden input; empty: set it yourself).
 
 When the class exists, the command asks for its endpoint if the class records none, offers the actions it does not
 have yet and adds those chosen (`--endpoint`, `--actions` without interaction); the rest of the file is kept as it is.
@@ -210,6 +212,7 @@ Existing files are never overwritten; the routing is written unless the type is 
 
 Calls a method of an API resource, hand-written or generated, and prints the response as JSON
 ([Trying a method](rest-resources.md#trying-a-method-api-forgecall)). A real request, with the resource's scoped client.
+It stops before sending when an environment variable the client authenticates with is empty, and names it.
 
 ```bash
 bin/console api-forge:call [<class>] [<method>] [<arguments>...] [--max=20]

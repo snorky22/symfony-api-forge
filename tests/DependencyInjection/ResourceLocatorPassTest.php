@@ -17,7 +17,7 @@ final class ResourceLocatorPassTest extends TestCase
         $container->register('kagi.client', MockHttpClient::class);
         $container->register('App\API\Kagi\Search')->addArgument(new Reference('kagi.client'))->addTag('api_forge.resource');
         $container->register('App\API\Paddle\Prices')->addArgument(new Reference('paddle.client'))->addTag('api_forge.resource');
-        $container->register(CallCommand::class, CallCommand::class)->setArguments([null, 'App\API', []]);
+        $container->register(CallCommand::class, CallCommand::class)->setArguments([null, 'App\API', [], []]);
 
         (new ResourceLocatorPass())->process($container);
 
@@ -25,5 +25,29 @@ final class ResourceLocatorPassTest extends TestCase
         self::assertSame(['App\API\Paddle\Prices' => 'paddle.client'], $arguments[2]);
         $locator = $container->getDefinition((string) $arguments[0]);
         self::assertSame(['App\API\Kagi\Search'], array_keys($locator->getArgument(0)));
+    }
+
+    public function testGivesTheEnvironmentVariablesTheClientAuthenticatesWith(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('env(PADDLE_API_KEY)', '');
+        $container->setParameter('env(KAGI_API_KEY)', 'default-key');
+        $container->setParameter('env(PADDLE_BASE_URI)', 'https://api.paddle.com/');
+        // A scoped client is wrapped: the resource refers to the wrapper, which refers to the scoping client
+        $container->register('paddle.client.scoping', MockHttpClient::class)->setArguments([null, 'x', [
+            'auth_bearer' => $container->resolveEnvPlaceholders('%env(PADDLE_API_KEY)%'),
+            'base_uri' => $container->resolveEnvPlaceholders('%env(PADDLE_BASE_URI)%'),
+            'headers' => ['Accept' => 'application/json', 'X-Api-Key' => $container->resolveEnvPlaceholders('%env(string:KAGI_API_KEY)%')],
+        ]]);
+        $container->register('paddle.client', MockHttpClient::class)->addArgument(new Reference('paddle.client.scoping'));
+        $container->register('App\API\Paddle\Prices')->addArgument(new Reference('paddle.client'))->addTag('api_forge.resource');
+        $container->register('plain.client', MockHttpClient::class);
+        $container->register('App\API\Plain\Things')->addArgument(new Reference('plain.client'))->addTag('api_forge.resource');
+        $container->register(CallCommand::class, CallCommand::class)->setArguments([null, 'App\API', [], []]);
+
+        (new ResourceLocatorPass())->process($container);
+
+        // The base URI is not a credential; a resource without authentication has none
+        self::assertSame(['App\API\Paddle\Prices' => ['PADDLE_API_KEY' => '', 'KAGI_API_KEY' => 'default-key']], $container->getDefinition(CallCommand::class)->getArgument(3));
     }
 }

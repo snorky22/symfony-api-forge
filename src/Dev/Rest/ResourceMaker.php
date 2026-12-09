@@ -114,11 +114,12 @@ final class ResourceMaker
      * The configuration of a scoped client, yours to edit. The base URI and the API key come from the environment, so
      * that another one (a sandbox) is a line of .env.local.
      *
-     * @param ?string $baseUri null when unknown: a placeholder, marked TODO
+     * @param ?string $baseUri     null when unknown: a placeholder, marked TODO
+     * @param ?string $keyVariable the environment variable holding the API key (default: from the client, see envVariable())
      */
-    public function clientConfiguration(string $client, ?string $baseUri): string
+    public function clientConfiguration(string $client, ?string $baseUri, ?string $keyVariable = null): string
     {
-        $key = $this->envVariable($client);
+        $key = $keyVariable ?? $this->envVariable($client);
         $base = $this->envVariable($client, 'BASE_URI');
 
         return \sprintf(<<<'YAML'
@@ -140,6 +141,29 @@ final class ResourceMaker
                             auth_bearer: '%%env(%2$s)%%'
 
             YAML, $client, $key, $base, $baseUri ?? 'https://api.example.com/', null === $baseUri ? self::TODO_BASE_URI : '');
+    }
+
+    /**
+     * Whether a string is usable as the name of an environment variable (capitals, digits, underscores).
+     */
+    public function isEnvName(string $name): bool
+    {
+        return 1 === preg_match('/^[A-Z_][A-Z0-9_]*$/', $name);
+    }
+
+    /**
+     * The content of a .env file with NAME=value: the line of that variable replaced when there is one, else added.
+     * The value is quoted when it needs it.
+     */
+    public function withEnvVariable(string $dotenv, string $name, string $value): string
+    {
+        $line = $name.'='.(1 === preg_match('~^[A-Za-z0-9_.:/+=@-]*$~', $value) ? $value : (!str_contains($value, "'") ? "'".$value."'" : '"'.addcslashes($value, '"\\$').'"'));
+        $replaced = preg_replace('/^(?:export\s+)?'.preg_quote($name, '/').'=.*$/m', str_replace(['\\', '$'], ['\\\\', '\\$'], $line), $dotenv, -1, $count);
+        if (null !== $replaced && $count > 0) {
+            return $replaced;
+        }
+
+        return $dotenv.('' === $dotenv || str_ends_with($dotenv, "\n") ? '' : "\n").$line."\n";
     }
 
     /**
