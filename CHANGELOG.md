@@ -3,6 +3,12 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## 0.13.0 - 2026-12-16
+
+- The web form of the API description offers the headers of `make:resource` (`x-api-key`, `api-key`,
+  `x-auth-token`) next to Bearer and Basic, and "Another header" (its name typed); a header that is not a name is
+  refused. The list is `ResourceMaker::KEY_HEADERS`, shared with the command.
+
 ## 0.12.0 - 2026-12-16
 
 `api-forge:generate`: a key per call.
