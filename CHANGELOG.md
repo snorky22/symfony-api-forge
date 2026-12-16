@@ -3,6 +3,17 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## 0.11.0 - 2026-12-16
+
+An API that reads its key in a header (Exa: `x-api-key`).
+
+- `api-forge:make:resource --key-header=x-api-key` writes the key in `headers` of the scoped client instead of
+  `auth_bearer`, same `%env(api_key:NAME)%` and key provider; a second question, after the key's origin, asks how the
+  key is sent (a list: `Authorization: Bearer`, `x-api-key`, `api-key`, `x-auth-token`, or other: the name is asked). With `--key-per-call`, the hint is
+  `withOptions(['headers' => ['x-api-key' => $key]])`. `ResourceMaker::clientConfiguration()` has a sixth argument for it.
+- The trap of 0.10.0 holds for headers too (checked with the real `ScopingHttpClient`, `ScopedClientKeyTest`): a
+  header of the scope hides the one given with `withOptions()`, an empty one too.
+
 ## 0.10.0 - 2026-12-16
 
 A key per call: the scoped client must carry no key.
