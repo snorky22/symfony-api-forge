@@ -118,11 +118,33 @@ final class ResourceMaker
      * @param ?string $keyVariable the environment variable holding the API key (default: from the client, see envVariable())
      * @param bool    $keyProvider whether an empty variable is completed by the key provider of the API (`%env(api_key:NAME)%`,
      *                             see apiKeyProvider()), or the client reads the environment only (`%env(NAME)%`)
+     * @param bool    $keyPerCall  the client carries NO key: each call gives its own (the user's, say) with
+     *                             `withOptions(['auth_bearer' => $key])`. A scoped client applies its own `auth_bearer` at
+     *                             request time, over a key given later with withOptions(): with a key in the client, the
+     *                             key of the call would never be sent. $keyVariable and $keyProvider are then ignored.
      */
-    public function clientConfiguration(string $client, ?string $baseUri, ?string $keyVariable = null, bool $keyProvider = true): string
+    public function clientConfiguration(string $client, ?string $baseUri, ?string $keyVariable = null, bool $keyProvider = true, bool $keyPerCall = false): string
     {
         $key = $keyVariable ?? $this->envVariable($client);
         $base = $this->envVariable($client, 'BASE_URI');
+        if ($keyPerCall) {
+            return \sprintf(<<<'YAML'
+                # Scoped HTTP client "%1$s", written by api-forge:make:resource --key-per-call: yours to edit. It carries
+                # the base URI and NO key, on purpose: a scoped client applies its own auth_bearer at request time, over
+                # a key given later with withOptions(), so a key here would replace the key of the call. Each call gives
+                # its key (the user's, say): $client->withOptions(['auth_bearer' => $key]).
+                #     %2$s=https://sandbox-api.example.com/   (optional, e.g. a sandbox)
+
+                parameters:
+                    env(%2$s): '%3$s'%4$s
+                framework:
+                    http_client:
+                        scoped_clients:
+                            %1$s:
+                                base_uri: '%%env(%2$s)%%'
+
+                YAML, $client, $base, $baseUri ?? 'https://api.example.com/', null === $baseUri ? self::TODO_BASE_URI : '');
+        }
         $provider = $keyProvider
             ? \sprintf("# When it is empty, the key provider of this API gives it: %s, next to the resources (fill its TODO).\n", $this->apiKeyProviderName($client))
             : '';
@@ -134,6 +156,8 @@ final class ResourceMaker
             #     %3$s=https://sandbox-api.example.com/
             #     %2$s=...
             # The key is empty by default, so that the application boots without it.
+            # A key here is applied by the scoped client at every request, over a key given later with withOptions():
+            # when each call has its own key (the user's), write the client with --key-per-call, without a key.
             %6$s
             parameters:
                 env(%3$s): '%4$s'%5$s
@@ -235,8 +259,9 @@ final class ResourceMaker
 
                     // TODO: return the key to use, e.g. the one the logged-in user stored for %2$s (inject a repository or
                     // the Security service in the constructor), or null when there is none: the client then has no key, as
-                    // with an empty variable. It runs once per container, that is once per request: for a long-running
-                    // process give the key with each call instead ($client->withOptions(['auth_bearer' => $key])).
+                    // with an empty variable. It runs once per container, that is once per request: it does not fit a
+                    // long-running process, nor a key per call (a scoped client keeps its own auth_bearer over a key given
+                    // with withOptions()): for those write the client with --key-per-call, which carries no key.
                     return null;
                 }
             }

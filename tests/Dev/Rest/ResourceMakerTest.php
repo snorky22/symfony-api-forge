@@ -181,6 +181,25 @@ final class ResourceMakerTest extends TestCase
         self::assertSame("<?php\n\n/**\n * Endpoint: https://x.test/a\n */\nfinal class A extends AbstractRestResource\n{\n}\n", $maker->withEndpoint("<?php\n\nfinal class A extends AbstractRestResource\n{\n}\n", 'https://x.test/a'));
     }
 
+    public function testClientConfigurationForAKeyPerCallHasNoKeyAtAll(): void
+    {
+        $maker = new ResourceMaker();
+        $config = Yaml::parse($maker->clientConfiguration('paddle.client', 'https://api.paddle.com/', null, true, true));
+
+        self::assertSame(['base_uri' => '%env(PADDLE_BASE_URI)%'], $config['framework']['http_client']['scoped_clients']['paddle.client']);
+        self::assertSame(['env(PADDLE_BASE_URI)' => 'https://api.paddle.com/'], $config['parameters'], 'no key variable either');
+    }
+
+    public function testAKeyPerCallClientWrittenWithoutItsBaseUriCanBeFilledInLater(): void
+    {
+        $maker = new ResourceMaker();
+        $placeholder = $maker->clientConfiguration('paddle.client', null, null, true, true);
+        $filled = $maker->withBaseUri($placeholder, 'https://api.paddle.com/');
+
+        self::assertNotNull($filled);
+        self::assertSame($maker->clientConfiguration('paddle.client', 'https://api.paddle.com/', null, true, true), $filled);
+    }
+
     public function testClientConfigurationWithAnotherKeyVariable(): void
     {
         $maker = new ResourceMaker();

@@ -179,6 +179,7 @@ bin/console api-forge:make:resource [<class>] [--actions=list,get] [--no-interac
 | `--envelope` | none | Key wrapping the responses, e.g. `data` |
 | `--docs` | none | URL of the API docs, written as `@see` |
 | `--key-env` | asked, default from the client (`PADDLE_API_KEY`) | Environment variable holding the API key, sent as `Authorization: Bearer <key>` |
+| `--key-per-call` | asked first (`global` or `per-call`) when the client is not declared yet | The client is written with the base URI only, no key, no variable, no key provider: each call gives its own key (the user's) with `withOptions(['auth_bearer' => $key])`. A key in a scoped client would win over it, see [rest-resources](rest-resources.md) |
 | `--output` | this project | Project directory to write into |
 
 The scoped client is written to `api_forge.rest.config_dir` (`config/packages/<client>.yaml`, e.g. `paddle_client.yaml`)

@@ -20,8 +20,10 @@ use Symfony\Component\DependencyInjection\Exception\EnvNotFoundException;
  *
  * Symfony resolves an environment variable once per container, when the service using it is created: in a request
  * that is right (the key of the user of the request), but a long-running process (a Messenger worker, FrankenPHP in
- * worker mode) would keep the first key it resolved. There, give the key with each call:
- * `$client->withOptions(['auth_bearer' => $key])`.
+ * worker mode) would keep the first key it resolved. There, and for a key per call, write the client WITHOUT a key
+ * (`api-forge:make:resource --key-per-call`) and give the key with each call: `$client->withOptions(['auth_bearer' => $key])`.
+ * With a key in the scoped client (this processor's `%env(api_key:NAME)%` too) that call would NOT send `$key`: a
+ * scoped client applies its own auth_bearer at request time, over the one given later.
  */
 final class ApiKeyEnvVarProcessor implements EnvVarProcessorInterface
 {

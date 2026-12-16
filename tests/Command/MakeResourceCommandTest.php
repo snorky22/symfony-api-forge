@@ -8,6 +8,7 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Yaml\Yaml;
 
 final class MakeResourceCommandTest extends KernelTestCase
 {
@@ -37,8 +38,8 @@ final class MakeResourceCommandTest extends KernelTestCase
     public function testAsksWhatIsMissing(): void
     {
         $tester = $this->tester();
-        // class, endpoint, path (default), client (default), actions, envelope, docs (none)
-        $tester->setInputs(['Paddle\Prices', 'api.paddle.com/prices/{price_id}', '', '', 'list,get,update', 'data', '']);
+        // class, key (default: global), endpoint, path (default), client (default), actions, envelope, docs (none)
+        $tester->setInputs(['Paddle\Prices', '', 'api.paddle.com/prices/{price_id}', '', '', 'list,get,update', 'data', '']);
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
         $code = (string) file_get_contents($this->dir.'/test-API/src/API/Paddle/Prices.php');
@@ -58,8 +59,8 @@ final class MakeResourceCommandTest extends KernelTestCase
     {
         $tester = $this->tester();
         (new Filesystem())->dumpFile($this->dir.'/.env.local', "OTHER=1\n");
-        // class, endpoint, path, client, actions, envelope, docs, then the variable of the key and the key
-        $tester->setInputs(['Paddle\Prices', 'api.paddle.com/prices', '', '', 'list', '', '', 'MY_PADDLE_TOKEN', 'pdl_secret value']);
+        // class, key (global), endpoint, path, client, actions, envelope, docs, then the variable of the key and the key
+        $tester->setInputs(['Paddle\Prices', 'global', 'api.paddle.com/prices', '', '', 'list', '', '', 'MY_PADDLE_TOKEN', 'pdl_secret value']);
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
         $client = (string) file_get_contents($this->dir.'/test-API/config/packages/paddle_client.yaml');
@@ -76,7 +77,7 @@ final class MakeResourceCommandTest extends KernelTestCase
     public function testAnEmptyKeyIsLeftToTheUser(): void
     {
         $tester = $this->tester();
-        $tester->setInputs(['Paddle\Prices', 'api.paddle.com/prices', '', '', 'list', '', '', '', '']);
+        $tester->setInputs(['Paddle\Prices', '', 'api.paddle.com/prices', '', '', 'list', '', '', '', '']);
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
         self::assertFileDoesNotExist($this->dir.'/.env.local');
@@ -105,7 +106,7 @@ final class MakeResourceCommandTest extends KernelTestCase
         self::assertStringContainsString("return 'license-keys';", (string) file_get_contents($this->dir.'/test-API/src/API/Acme/LicenseKeys.php'));
         self::assertStringContainsString("env(ACME_BASE_URI): 'https://api.acme.test/v1/'\n", (string) file_get_contents($this->dir.'/test-API/config/packages/acme_client.yaml'));
 
-        $tester->setInputs(['v1/orders']);
+        $tester->setInputs(['', 'v1/orders']);
         self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Acme\Orders', '--endpoint' => 'api.acme.test/v1/orders', '--client' => 'shop.client', '--actions' => 'list', '--envelope' => '', '--docs' => '', '--output' => $this->dir]));
         self::assertStringContainsString("return 'v1/orders';", (string) file_get_contents($this->dir.'/test-API/src/API/Acme/Orders.php'));
         self::assertStringContainsString("env(SHOP_BASE_URI): 'https://api.acme.test/'\n", (string) file_get_contents($this->dir.'/test-API/config/packages/shop_client.yaml'));
@@ -127,7 +128,7 @@ final class MakeResourceCommandTest extends KernelTestCase
     public function testDefaultActions(): void
     {
         $tester = $this->tester();
-        $tester->setInputs(['Unsplash\Photos', '', '', '', '', '', '']);
+        $tester->setInputs(['Unsplash\Photos', '', '', '', '', '', '', '']);
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
         self::assertStringContainsString('[list  ] GET {path}', $tester->getDisplay());
@@ -295,6 +296,57 @@ final class MakeResourceCommandTest extends KernelTestCase
         self::assertStringContainsString("auth_bearer: '%env(ACME_API_KEY)%'", (string) file_get_contents($this->dir.'/test-API/config/packages/acme_client.yaml'));
         self::assertFileDoesNotExist($this->dir.'/test-API/src/API/Acme/AcmeApiKeyProvider.php');
         self::assertFileDoesNotExist($this->dir.'/test-API/config/packages/api_forge_key_processor.yaml');
+    }
+
+    public function testKeyPerCallWritesAClientWithoutAnyKey(): void
+    {
+        $tester = $this->tester();
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Acme\Orders', '--actions' => 'list', '--key-per-call' => true, '--output' => $this->dir], ['interactive' => false]));
+        $config = Yaml::parseFile($this->dir.'/test-API/config/packages/acme_client.yaml');
+        self::assertSame(['base_uri' => '%env(ACME_BASE_URI)%'], $config['framework']['http_client']['scoped_clients']['acme.client']);
+        self::assertArrayNotHasKey('env(ACME_API_KEY)', $config['parameters']);
+        self::assertFileDoesNotExist($this->dir.'/test-API/src/API/Acme/AcmeApiKeyProvider.php');
+        self::assertFileDoesNotExist($this->dir.'/test-API/config/packages/api_forge_key_processor.yaml');
+        self::assertStringContainsString('Give the key with each call', $tester->getDisplay());
+        self::assertStringNotContainsString('ACME_API_KEY', $tester->getDisplay(), 'no key variable is mentioned');
+    }
+
+    public function testTheFirstQuestionLetsChooseAKeyPerCall(): void
+    {
+        $tester = $this->tester();
+        // class, key (per-call), endpoint, path, client, actions, envelope, docs: no question about the variable or the key
+        $tester->setInputs(['Acme\Orders', 'per-call', 'api.acme.test/orders', '', '', 'list', '', '']);
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
+        self::assertStringContainsString('Where does the API key come from?', $tester->getDisplay());
+        $config = Yaml::parseFile($this->dir.'/test-API/config/packages/acme_client.yaml');
+        self::assertSame(['base_uri' => '%env(ACME_BASE_URI)%'], $config['framework']['http_client']['scoped_clients']['acme.client']);
+        self::assertSame('https://api.acme.test/', $config['parameters']['env(ACME_BASE_URI)']);
+        self::assertFileDoesNotExist($this->dir.'/test-API/src/API/Acme/AcmeApiKeyProvider.php');
+        self::assertFileDoesNotExist($this->dir.'/.env.local');
+        self::assertStringContainsString('Give the key with each call', $tester->getDisplay());
+        self::assertStringNotContainsString('ACME_API_KEY', $tester->getDisplay());
+    }
+
+    public function testTheFirstQuestionIsNotAskedWhenAnOptionOrTheClientAnswersIt(): void
+    {
+        $question = 'Where does the API key come from?';
+
+        foreach ([['--key-env' => 'ACME_TOKEN'], ['--key-per-call' => true], ['--no-key-provider' => true]] as $i => $option) {
+            $tester = $this->tester();
+            // class, endpoint, path, client, actions, envelope, docs, then possibly the key question of the global mode
+            $tester->setInputs(['Acme\Orders'.$i, 'api.acme.test/orders'.$i, '', 'acme'.$i.'.client', 'list', '', '', '', '']);
+            self::assertSame(Command::SUCCESS, $tester->execute($option + ['--output' => $this->dir]));
+            self::assertStringNotContainsString($question, $tester->getDisplay(), array_key_first($option));
+        }
+
+        // A client declared already: its configuration is not written again, so nothing to ask
+        $this->tester()->execute(['class' => 'Beta\Orders', '--actions' => 'list', '--output' => $this->dir], ['interactive' => false]);
+        $tester = $this->tester();
+        $tester->setInputs(['Beta\Items', 'api.beta.test/items', '', '', 'list', '', '']);
+        self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
+        self::assertStringNotContainsString($question, $tester->getDisplay());
     }
 
     public function testTheProcessorRegisteredInAnotherFileIsNotRegisteredTwice(): void
