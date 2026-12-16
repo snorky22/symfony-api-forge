@@ -3,6 +3,24 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## 0.10.0 - 2026-12-16
+
+A key per call: the scoped client must carry no key.
+
+- **A trap in the advice of 0.8.0 and 0.9.0, corrected.** A scoped client (`framework.http_client.scoped_clients`)
+  applies its own `auth_bearer` at request time, over a key given later with `$client->withOptions(['auth_bearer'
+  => $key])`: with a key in the configuration (an empty one too), the key of the call is never sent. The docs, the
+  `ApiKeyEnvVarProcessor` docblock and the TODO of the generated key provider said to give the key with
+  `withOptions()` and that "the original client, with its own key, is not changed": true, but the key of the call
+  was lost. They now say that the client must carry no key.
+- `api-forge:make:resource --key-per-call` writes the client with the base URI only (no `auth_bearer`, no key
+  variable, no key provider, no key asked); `ResourceMaker::clientConfiguration()` has a fifth argument for it.
+  Without the option, the first question of the command asks where the key comes from (`global`, the default, or
+  `per-call`), unless `--key-env`, `--no-key-provider` or `--key-per-call` answers it or the client is declared already.
+  `api-forge:call` sends such a client's requests without a key.
+- `ScopedClientKeyTest` shows the trap and the fix with the real `ScopingHttpClient` (a plain mock client does not
+  behave like a scoped one).
+
 ## 0.9.0 - 2026-12-09
 
 The key provider of an API: written by `make:resource`, asked by the client when the variable is empty.
