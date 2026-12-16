@@ -43,6 +43,8 @@ final class MakeResourceCommand
 
     private const GLOBAL_KEY = 'global';
     private const PER_CALL = 'per-call';
+    private const BEARER = 'bearer';
+    private const OTHER = 'other';
 
     public function __construct(
         private readonly ResourceMaker $maker,
@@ -64,10 +66,11 @@ final class MakeResourceCommand
         #[Option('Comma-separated actions: list, get, create, update, delete (default: list,get)')] ?string $actions = null,
         #[Option('Key wrapping the responses, e.g. "data" (default: none)')] ?string $envelope = null,
         #[Option('URL of the API docs for this resource')] ?string $docs = null,
-        #[Option('Environment variable holding the API key, sent as "Authorization: Bearer" (default: from the client, "PADDLE_API_KEY")')] ?string $keyEnv = null,
+        #[Option('Environment variable holding the API key, sent as "Authorization: Bearer", or in the header of --key-header (default: from the client, "PADDLE_API_KEY")')] ?string $keyEnv = null,
         #[Option('Project directory to write into (default: this project)')] ?string $output = null,
         #[Option('The client reads the environment variable only: no key provider class (default: one is written next to the resources, asked when the variable is empty)')] bool $noKeyProvider = false,
-        #[Option('The client carries no API key: each call gives its own with withOptions([\'auth_bearer\' => $key]), e.g. the key of the user (no variable, no key provider)')] bool $keyPerCall = false,
+        #[Option('The client carries no API key: each call gives its own with withOptions(), e.g. the key of the user (no variable, no key provider)')] bool $keyPerCall = false,
+        #[Option('Header carrying the API key instead of "Authorization: Bearer", e.g. "x-api-key" (default: Authorization: Bearer)')] ?string $keyHeader = null,
     ): int {
         $interactive = $input->isInteractive();
         if (null === $class && $interactive) {
@@ -82,6 +85,11 @@ final class MakeResourceCommand
 
             return Command::FAILURE;
         }
+        if (null !== $keyHeader && !$this->maker->isHeaderName($keyHeader = trim($keyHeader))) {
+            $io->error(\sprintf('"%s" is not a header name (letters, digits and hyphens), e.g. "x-api-key".', $keyHeader));
+
+            return Command::FAILURE;
+        }
         $class = trim($class, '\\ ');
         if (!preg_match('/^[A-Z]\w*(\\\\[A-Z]\w*)*$/', $class)) {
             $io->error(\sprintf('"%s" is not a class name: segments starting with a capital letter, separated by "\".', $class));
@@ -91,20 +99,47 @@ final class MakeResourceCommand
 
         $file = $this->sourceRoot($output).'/'.str_replace('\\', '/', $class).'.php';
         if (file_exists($file)) {
-            return $this->addActions($io, $interactive, $file, $this->namespace.'\\'.$class, $actions, $envelope, $endpoint, $output, $keyEnv, !$noKeyProvider && !$keyPerCall, $keyPerCall);
+            return $this->addActions($io, $interactive, $file, $this->namespace.'\\'.$class, $actions, $envelope, $endpoint, $output, $keyEnv, !$noKeyProvider && !$keyPerCall, $keyPerCall, $keyHeader);
         }
 
-        // First step: where the API key comes from. Not asked when an option answers it, or when the client of the API is
-        // declared already (its configuration is not written again).
-        if ($interactive && !$keyPerCall && !$noKeyProvider && null === $keyEnv && null === $this->declaredClientFor($class, $client, $output)) {
-            $keyPerCall = self::PER_CALL === $io->askQuestion(new ChoiceQuestion(
-                'Where does the API key come from?',
-                [
-                    self::GLOBAL_KEY => 'One key for the application, in an environment variable (.env.local)',
-                    self::PER_CALL => 'Each call gives its own key, e.g. the key of the user: the client carries no key',
-                ],
-                self::GLOBAL_KEY,
-            ));
+        // First steps: where the API key comes from, and how it is sent. Not asked when an option answers them, or when
+        // the client of the API is declared already (its configuration is not written again).
+        if ($interactive && null === $this->declaredClientFor($class, $client, $output)) {
+            if (!$keyPerCall && !$noKeyProvider && null === $keyEnv) {
+                $keyPerCall = self::PER_CALL === $io->askQuestion(new ChoiceQuestion(
+                    'Where does the API key come from?',
+                    [
+                        self::GLOBAL_KEY => 'One key for the application, in an environment variable (.env.local)',
+                        self::PER_CALL => 'Each call gives its own key, e.g. the key of the user: the client carries no key',
+                    ],
+                    self::GLOBAL_KEY,
+                ));
+            }
+            if (null === $keyHeader) {
+                $sent = (string) $io->askQuestion(new ChoiceQuestion(
+                    'How is the API key sent?',
+                    [
+                        self::BEARER => 'Authorization: Bearer <key>',
+                        'x-api-key' => 'x-api-key: <key> (Exa, Anthropic, …)',
+                        'api-key' => 'api-key: <key>',
+                        'x-auth-token' => 'x-auth-token: <key>',
+                        self::OTHER => 'Another header: you type its name',
+                    ],
+                    self::BEARER,
+                ));
+                $keyHeader = match ($sent) {
+                    self::BEARER => null,
+                    self::OTHER => $io->ask('Name of the header', 'x-api-key', function (?string $value): string {
+                        $value = trim((string) $value);
+                        if (!$this->maker->isHeaderName($value)) {
+                            throw new \InvalidArgumentException('Letters, digits and hyphens only, e.g. x-api-key.');
+                        }
+
+                        return $value;
+                    }),
+                    default => $sent,
+                };
+            }
         }
 
         if (null === $endpoint && $interactive) {
@@ -152,7 +187,7 @@ final class MakeResourceCommand
         if (null !== $other = self::otherCase(rtrim($output ?? $this->projectDir, '/'), trim($this->sourceDir, '/'))) {
             $io->warning(\sprintf('The directory is "%s", not "%s": the file system ignores the case here, a case-sensitive one (Linux) would not find the class. Rename the directory, or set api_forge.rest.source_dir.', $other, trim($this->sourceDir, '/')));
         }
-        $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, trim($path, '/'), $keyEnv, !$noKeyProvider && !$keyPerCall, $file, $this->namespace.'\\'.$class, $keyPerCall);
+        $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, trim($path, '/'), $keyEnv, !$noKeyProvider && !$keyPerCall, $file, $this->namespace.'\\'.$class, $keyPerCall, $keyHeader);
         $io->text(\sprintf('Next: fill the TODOs of %s (the keys you use).', basename($file)));
 
         return Command::SUCCESS;
@@ -207,7 +242,7 @@ final class MakeResourceCommand
      * The class exists: asks for its endpoint when it does not record one, and adds the actions it does not have
      * yet, chosen among them.
      */
-    private function addActions(SymfonyStyle $io, bool $interactive, string $file, string $class, ?string $actions, ?string $envelope, ?string $endpoint, ?string $output, ?string $keyEnv, bool $keyProvider, bool $keyPerCall): int
+    private function addActions(SymfonyStyle $io, bool $interactive, string $file, string $class, ?string $actions, ?string $envelope, ?string $endpoint, ?string $output, ?string $keyEnv, bool $keyProvider, bool $keyPerCall, ?string $keyHeader = null): int
     {
         $code = $original = (string) file_get_contents($file);
         try {
@@ -280,7 +315,7 @@ final class MakeResourceCommand
         $client = $this->maker->clientIn($code) ?? $this->maker->defaultClient($class);
         $endpoint ??= $recorded;
         if ($code === $original) {
-            $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, $this->maker->pathIn($code), $keyEnv, $keyProvider, $file, $class, $keyPerCall);
+            $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, $this->maker->pathIn($code), $keyEnv, $keyProvider, $file, $class, $keyPerCall, $keyHeader);
             $io->success('Nothing to change in the class.');
 
             return Command::SUCCESS;
@@ -297,7 +332,7 @@ final class MakeResourceCommand
         if ([] !== $list) {
             $io->text('Fill the new TODO shapes (array<string, mixed>) with the keys you use.');
         }
-        $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, $this->maker->pathIn($code), $keyEnv, $keyProvider, $file, $class, $keyPerCall);
+        $this->writeClientConfiguration($io, $interactive, $output, $client, $endpoint, $this->maker->pathIn($code), $keyEnv, $keyProvider, $file, $class, $keyPerCall, $keyHeader);
 
         return Command::SUCCESS;
     }
@@ -327,7 +362,7 @@ final class MakeResourceCommand
      * @param string $classFile the file of the resource the command works on, which says where the API's classes are
      * @param string $className its fully qualified name, which says their namespace
      */
-    private function writeClientConfiguration(SymfonyStyle $io, bool $interactive, ?string $output, string $client, ?string $endpoint, ?string $path, ?string $keyEnv, bool $keyProvider, string $classFile, string $className, bool $keyPerCall = false): void
+    private function writeClientConfiguration(SymfonyStyle $io, bool $interactive, ?string $output, string $client, ?string $endpoint, ?string $path, ?string $keyEnv, bool $keyProvider, string $classFile, string $className, bool $keyPerCall = false, ?string $keyHeader = null): void
     {
         $directory = rtrim($output ?? $this->projectDir, '/').'/'.trim($this->configDir, '/');
         $file = $directory.'/'.$this->maker->clientFile($client);
@@ -348,9 +383,9 @@ final class MakeResourceCommand
             return;
         }
         if ($keyPerCall) {
-            (new Filesystem())->dumpFile($file, $this->maker->clientConfiguration($client, $baseUri, null, false, true));
+            (new Filesystem())->dumpFile($file, $this->maker->clientConfiguration($client, $baseUri, null, false, true, $keyHeader));
             $io->success(\sprintf('Written: %s (the scoped client "%s"%s, with no API key)', $file, $client, null === $baseUri ? ', its base URI to fill in' : ''));
-            $io->text(\sprintf('Give the key with each call: $client->withOptions([\'auth_bearer\' => $key]). For another base URI (a sandbox), set %s in .env.local.', $this->maker->envVariable($client, 'BASE_URI')));
+            $io->text(\sprintf('Give the key with each call: $client->withOptions(%s). For another base URI (a sandbox), set %s in .env.local.', $this->maker->keyOption($keyHeader), $this->maker->envVariable($client, 'BASE_URI')));
 
             return;
         }
@@ -358,7 +393,7 @@ final class MakeResourceCommand
             $io->warning(\sprintf('"%s" is not an environment variable name (capitals, digits and underscores): "%s" is used.', $keyEnv, $this->maker->envVariable($client)));
             $keyEnv = null;
         }
-        $keyEnv ??= $interactive ? $io->ask('Environment variable holding the API key, sent as "Authorization: Bearer <key>"', $this->maker->envVariable($client), function (?string $value): string {
+        $keyEnv ??= $interactive ? $io->ask(\sprintf('Environment variable holding the API key, sent as "%s"', $this->maker->keySent($keyHeader)), $this->maker->envVariable($client), function (?string $value): string {
             $value = trim((string) $value);
             if (!$this->maker->isEnvName($value)) {
                 throw new \InvalidArgumentException('Capitals, digits and underscores only, e.g. PADDLE_API_KEY.');
@@ -366,12 +401,12 @@ final class MakeResourceCommand
 
             return $value;
         }) : $this->maker->envVariable($client);
-        (new Filesystem())->dumpFile($file, $this->maker->clientConfiguration($client, $baseUri, $keyEnv, $keyProvider));
+        (new Filesystem())->dumpFile($file, $this->maker->clientConfiguration($client, $baseUri, $keyEnv, $keyProvider, false, $keyHeader));
         $io->success(\sprintf('Written: %s (the scoped client "%s"%s)', $file, $client, null === $baseUri ? ', its base URI to fill in' : ''));
         if ($keyProvider) {
             $this->writeKeyProvider($io, $output, $client, $keyEnv, $classFile, $className);
         }
-        $this->askForKey($io, $interactive, $output, $keyEnv, $this->maker->envVariable($client, 'BASE_URI'));
+        $this->askForKey($io, $interactive, $output, $keyEnv, $this->maker->envVariable($client, 'BASE_URI'), $keyHeader);
     }
 
     /**
@@ -402,7 +437,7 @@ final class MakeResourceCommand
      * Offers to store the API key in .env.local (git-ignored), where the client reads it: asked hidden, empty to do it
      * later by hand.
      */
-    private function askForKey(SymfonyStyle $io, bool $interactive, ?string $output, string $variable, string $baseUriVariable): void
+    private function askForKey(SymfonyStyle $io, bool $interactive, ?string $output, string $variable, string $baseUriVariable, ?string $keyHeader = null): void
     {
         $root = rtrim($output ?? $this->projectDir, '/');
         $file = $root.'/.env.local';
@@ -417,7 +452,7 @@ final class MakeResourceCommand
                 if (!str_contains($ignore, '.env.local')) {
                     $io->warning('.env.local is not in .gitignore: add it, so that the key is not committed.');
                 }
-                $io->text(\sprintf('Requests carry "Authorization: Bearer <%s>". For another base URI (a sandbox), set %s in .env.local.', $variable, $baseUriVariable));
+                $io->text(\sprintf('Requests carry "%s". For another base URI (a sandbox), set %s in .env.local.', str_replace('<key>', '<'.$variable.'>', $this->maker->keySent($keyHeader)), $baseUriVariable));
 
                 return;
             }

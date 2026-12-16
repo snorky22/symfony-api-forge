@@ -57,4 +57,41 @@ final class ScopedClientKeyTest extends TestCase
 
         self::assertSame(['Authorization: Bearer key-of-the-user'], $this->authorizationSentThrough($scope, 'key-of-the-user'));
     }
+
+    /** @return string the x-api-key header the mock received */
+    private function keyHeaderSentThrough(callable $scope, ?string $keyOfTheCall): string
+    {
+        $sent = '(none)';
+        $mock = new MockHttpClient(static function (string $method, string $url, array $options) use (&$sent): MockResponse {
+            $sent = $options['normalized_headers']['x-api-key'][0] ?? '(none)';
+
+            return new MockResponse('{}');
+        });
+        $client = $scope($mock);
+        if (null !== $keyOfTheCall) {
+            $client = $client->withOptions(['headers' => ['x-api-key' => $keyOfTheCall]]);
+        }
+        $client->request('POST', 'search')->getContent();
+
+        return $sent;
+    }
+
+    public function testAKeyHeaderOfTheScopeOverridesTheKeyOfTheCallToo(): void
+    {
+        foreach (['key-of-the-application' => 'x-api-key: key-of-the-application', '' => 'x-api-key: '] as $own => $sent) {
+            $withKey = static fn (MockHttpClient $mock) => ScopingHttpClient::forBaseUri($mock, 'https://api.exa.ai/', ['headers' => ['x-api-key' => $own]]);
+
+            self::assertSame($sent, $this->keyHeaderSentThrough($withKey, 'key-of-the-user'), 'the trap, for a header: the key of the call is lost');
+        }
+    }
+
+    public function testTheClientWrittenForAKeyHeaderPerCallSendsTheKeyOfTheCall(): void
+    {
+        $config = Yaml::parse((new ResourceMaker())->clientConfiguration('exa.client', 'https://api.exa.ai/', null, false, true, 'x-api-key'));
+        $options = $config['framework']['http_client']['scoped_clients']['exa.client'];
+        unset($options['base_uri']);
+        $scope = static fn (MockHttpClient $mock) => ScopingHttpClient::forBaseUri($mock, 'https://api.exa.ai/', $options);
+
+        self::assertSame('x-api-key: key-of-the-user', $this->keyHeaderSentThrough($scope, 'key-of-the-user'));
+    }
 }

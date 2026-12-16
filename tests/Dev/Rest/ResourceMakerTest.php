@@ -280,4 +280,38 @@ final class ResourceMakerTest extends TestCase
 
         (new ResourceMaker())->make('Prices', 'prices', 'paddle.client', ['list', 'remove']);
     }
+
+    public function testAKeyHeaderReplacesAuthBearer(): void
+    {
+        $maker = new ResourceMaker();
+
+        $config = Yaml::parse($maker->clientConfiguration('exa.client', 'https://api.exa.ai/', null, true, false, 'x-api-key'));
+        self::assertSame(
+            ['base_uri' => '%env(EXA_BASE_URI)%', 'headers' => ['x-api-key' => '%env(api_key:EXA_API_KEY)%']],
+            $config['framework']['http_client']['scoped_clients']['exa.client'],
+        );
+        self::assertArrayHasKey('env(EXA_API_KEY)', $config['parameters']);
+
+        $plain = Yaml::parse($maker->clientConfiguration('exa.client', 'https://api.exa.ai/', 'EXA_TOKEN', false, false, 'X-Api-Key'));
+        self::assertSame('%env(EXA_TOKEN)%', $plain['framework']['http_client']['scoped_clients']['exa.client']['headers']['X-Api-Key']);
+
+        // per call: no key in the client, whatever the header
+        $perCall = $maker->clientConfiguration('exa.client', 'https://api.exa.ai/', null, false, true, 'x-api-key');
+        self::assertSame(['base_uri' => '%env(EXA_BASE_URI)%'], Yaml::parse($perCall)['framework']['http_client']['scoped_clients']['exa.client']);
+        self::assertStringContainsString("withOptions(['headers' => ['x-api-key' => \$key]])", $perCall);
+    }
+
+    public function testHeaderNamesAndHowTheKeyIsSent(): void
+    {
+        $maker = new ResourceMaker();
+
+        self::assertTrue($maker->isHeaderName('x-api-key'));
+        self::assertTrue($maker->isHeaderName('X-Api-Key'));
+        self::assertFalse($maker->isHeaderName('x api key'));
+        self::assertFalse($maker->isHeaderName('x-api-key: abc'));
+        self::assertFalse($maker->isHeaderName(''));
+        self::assertSame('Authorization: Bearer <key>', $maker->keySent(null));
+        self::assertSame('x-api-key: <key>', $maker->keySent('x-api-key'));
+        self::assertSame("['auth_bearer' => \$key]", $maker->keyOption(null));
+    }
 }

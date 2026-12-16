@@ -38,8 +38,8 @@ final class MakeResourceCommandTest extends KernelTestCase
     public function testAsksWhatIsMissing(): void
     {
         $tester = $this->tester();
-        // class, key (default: global), endpoint, path (default), client (default), actions, envelope, docs (none)
-        $tester->setInputs(['Paddle\Prices', '', 'api.paddle.com/prices/{price_id}', '', '', 'list,get,update', 'data', '']);
+        // class, key (default: global), how it is sent (default: bearer), endpoint, path (default), client (default), actions, envelope, docs (none)
+        $tester->setInputs(['Paddle\Prices', '', '', 'api.paddle.com/prices/{price_id}', '', '', 'list,get,update', 'data', '']);
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
         $code = (string) file_get_contents($this->dir.'/test-API/src/API/Paddle/Prices.php');
@@ -59,8 +59,8 @@ final class MakeResourceCommandTest extends KernelTestCase
     {
         $tester = $this->tester();
         (new Filesystem())->dumpFile($this->dir.'/.env.local', "OTHER=1\n");
-        // class, key (global), endpoint, path, client, actions, envelope, docs, then the variable of the key and the key
-        $tester->setInputs(['Paddle\Prices', 'global', 'api.paddle.com/prices', '', '', 'list', '', '', 'MY_PADDLE_TOKEN', 'pdl_secret value']);
+        // class, key (global), how it is sent (bearer), endpoint, path, client, actions, envelope, docs, then the variable of the key and the key
+        $tester->setInputs(['Paddle\Prices', 'global', 'bearer', 'api.paddle.com/prices', '', '', 'list', '', '', 'MY_PADDLE_TOKEN', 'pdl_secret value']);
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
         $client = (string) file_get_contents($this->dir.'/test-API/config/packages/paddle_client.yaml');
@@ -77,7 +77,7 @@ final class MakeResourceCommandTest extends KernelTestCase
     public function testAnEmptyKeyIsLeftToTheUser(): void
     {
         $tester = $this->tester();
-        $tester->setInputs(['Paddle\Prices', '', 'api.paddle.com/prices', '', '', 'list', '', '', '', '']);
+        $tester->setInputs(['Paddle\Prices', '', '', 'api.paddle.com/prices', '', '', 'list', '', '', '', '']);
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
         self::assertFileDoesNotExist($this->dir.'/.env.local');
@@ -106,7 +106,7 @@ final class MakeResourceCommandTest extends KernelTestCase
         self::assertStringContainsString("return 'license-keys';", (string) file_get_contents($this->dir.'/test-API/src/API/Acme/LicenseKeys.php'));
         self::assertStringContainsString("env(ACME_BASE_URI): 'https://api.acme.test/v1/'\n", (string) file_get_contents($this->dir.'/test-API/config/packages/acme_client.yaml'));
 
-        $tester->setInputs(['', 'v1/orders']);
+        $tester->setInputs(['', '', 'v1/orders']);
         self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Acme\Orders', '--endpoint' => 'api.acme.test/v1/orders', '--client' => 'shop.client', '--actions' => 'list', '--envelope' => '', '--docs' => '', '--output' => $this->dir]));
         self::assertStringContainsString("return 'v1/orders';", (string) file_get_contents($this->dir.'/test-API/src/API/Acme/Orders.php'));
         self::assertStringContainsString("env(SHOP_BASE_URI): 'https://api.acme.test/'\n", (string) file_get_contents($this->dir.'/test-API/config/packages/shop_client.yaml'));
@@ -128,7 +128,7 @@ final class MakeResourceCommandTest extends KernelTestCase
     public function testDefaultActions(): void
     {
         $tester = $this->tester();
-        $tester->setInputs(['Unsplash\Photos', '', '', '', '', '', '', '']);
+        $tester->setInputs(['Unsplash\Photos', '', '', '', '', '', '', '', '']);
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
         self::assertStringContainsString('[list  ] GET {path}', $tester->getDisplay());
@@ -315,8 +315,8 @@ final class MakeResourceCommandTest extends KernelTestCase
     public function testTheFirstQuestionLetsChooseAKeyPerCall(): void
     {
         $tester = $this->tester();
-        // class, key (per-call), endpoint, path, client, actions, envelope, docs: no question about the variable or the key
-        $tester->setInputs(['Acme\Orders', 'per-call', 'api.acme.test/orders', '', '', 'list', '', '']);
+        // class, key (per-call), how it is sent (bearer), endpoint, path, client, actions, envelope, docs: no question about the variable or the key
+        $tester->setInputs(['Acme\Orders', 'per-call', 'bearer', 'api.acme.test/orders', '', '', 'list', '', '']);
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
         self::assertStringContainsString('Where does the API key come from?', $tester->getDisplay());
@@ -373,5 +373,57 @@ final class MakeResourceCommandTest extends KernelTestCase
         self::assertSame(Command::FAILURE, $tester->execute(['class' => 'paddle/prices', '--output' => $this->dir], ['interactive' => false]));
         self::assertSame(Command::FAILURE, $tester->execute(['class' => 'Paddle\Prices', '--actions' => 'list,remove', '--output' => $this->dir], ['interactive' => false]));
         self::assertFileDoesNotExist($this->dir.'/test-API/src/API/Paddle/Prices.php');
+    }
+
+    public function testKeyHeaderAsAnOption(): void
+    {
+        $tester = $this->tester();
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Exa\Search', '--actions' => 'list', '--key-header' => 'x-api-key', '--output' => $this->dir], ['interactive' => false]));
+        $client = Yaml::parseFile($this->dir.'/test-API/config/packages/exa_client.yaml')['framework']['http_client']['scoped_clients']['exa.client'];
+        self::assertSame(['x-api-key' => '%env(api_key:EXA_API_KEY)%'], $client['headers']);
+        self::assertArrayNotHasKey('auth_bearer', $client);
+        self::assertFileExists($this->dir.'/test-API/src/API/Exa/ExaApiKeyProvider.php');
+
+        // with a key per call: nothing in the client, the hint shows the header
+        self::assertSame(Command::SUCCESS, $tester->execute(['class' => 'Beta\Search', '--actions' => 'list', '--key-per-call' => true, '--key-header' => 'x-api-key', '--output' => $this->dir], ['interactive' => false]));
+        self::assertSame(['base_uri' => '%env(BETA_BASE_URI)%'], Yaml::parseFile($this->dir.'/test-API/config/packages/beta_client.yaml')['framework']['http_client']['scoped_clients']['beta.client']);
+        self::assertStringContainsString("withOptions(['headers' => ['x-api-key' => \$key]])", $tester->getDisplay());
+    }
+
+    public function testAnInvalidKeyHeaderIsRejected(): void
+    {
+        $tester = $this->tester();
+
+        self::assertSame(Command::FAILURE, $tester->execute(['class' => 'Exa\Search', '--key-header' => 'x api key', '--output' => $this->dir], ['interactive' => false]));
+        self::assertStringContainsString('is not a header name', $tester->getDisplay());
+        self::assertFileDoesNotExist($this->dir.'/test-API/src/API/Exa/Search.php');
+    }
+
+    public function testTheSecondQuestionLetsChooseTheHeaderOfTheKey(): void
+    {
+        $tester = $this->tester();
+        // class, key (global), how it is sent (x-api-key, listed), endpoint, path, client, actions, envelope, docs, variable (default), key (none)
+        $tester->setInputs(['Exa\Search', 'global', 'x-api-key', 'api.exa.ai/search', '', '', 'list', '', '', '', '']);
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
+        self::assertStringContainsString('How is the API key sent?', $tester->getDisplay());
+        $client = Yaml::parseFile($this->dir.'/test-API/config/packages/exa_client.yaml')['framework']['http_client']['scoped_clients']['exa.client'];
+        self::assertSame(['x-api-key' => '%env(api_key:EXA_API_KEY)%'], $client['headers']);
+        self::assertStringContainsString('sent as "x-api-key: <key>"', $tester->getDisplay());
+
+        // another header: its name is asked
+        $tester = $this->tester();
+        // class, key (global), how it is sent (other), its name, endpoint, path, client, actions, envelope, docs, variable, key
+        $tester->setInputs(['Gamma\Search', '', 'other', 'X-Gamma-Token', 'api.gamma.test/search', '', '', 'list', '', '', '', '']);
+        self::assertSame(Command::SUCCESS, $tester->execute(['--output' => $this->dir]));
+        self::assertSame(['X-Gamma-Token' => '%env(api_key:GAMMA_API_KEY)%'], Yaml::parseFile($this->dir.'/test-API/config/packages/gamma_client.yaml')['framework']['http_client']['scoped_clients']['gamma.client']['headers']);
+
+        // not asked with --key-header
+        $tester = $this->tester();
+        $tester->setInputs(['Beta\Search', '', 'api.beta.test/search', '', '', 'list', '', '', '', '']);
+        self::assertSame(Command::SUCCESS, $tester->execute(['--key-header' => 'X-Token', '--output' => $this->dir]));
+        self::assertStringNotContainsString('How is the API key sent?', $tester->getDisplay());
+        self::assertSame(['X-Token' => '%env(api_key:BETA_API_KEY)%'], Yaml::parseFile($this->dir.'/test-API/config/packages/beta_client.yaml')['framework']['http_client']['scoped_clients']['beta.client']['headers']);
     }
 }

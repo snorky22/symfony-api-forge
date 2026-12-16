@@ -165,17 +165,19 @@ final class KagiApiKeyProvider implements ApiKeyProviderInterface
   at request time, over the ones given later, so the key of the configuration (or an empty one) is sent. The
   application's key is then used for every user, or the API answers 401. When each call has its own key, write the
   client with `--key-per-call`: the configuration holds the base URI only, and the class scopes each call with
-  `new self($this->client->withOptions(['auth_bearer' => $key]))` (keep the client given to the constructor in a
+  `new self($this->client->withOptions(['auth_bearer' => $key]))` (or `['headers' => ['x-api-key' => $key]]` for an API
+  that reads the key in a header: the same trap applies to a header of the scope, an empty one too; keep the client given to the constructor in a
   property to do that). A test with the real `ScopingHttpClient`, not with a plain mock client, shows the key on the
   wire: see `tests/Core/ScopedClientKeyTest.php`. `api-forge:call` sends such a client's requests without a key.
 
 The class has the interfaces and traits of the chosen actions, the constructor on the client, the path, and TODOs
 for what only the docs can tell: the shapes start as `array<string, mixed>`, to replace with the keys you use, and
-a commented example shows where to add the API's other actions. The first question, for a client not declared yet, is
-where the API key comes from: `global` (default; one key for the application, in an environment variable, with its key
+a commented example shows where to add the API's other actions. The first two questions, for a client not declared yet, are
+how the key is sent (a list: `Authorization: Bearer <key>` by default, `x-api-key`, `api-key`, `x-auth-token`, or
+"other", which asks the name of the header; same as `--key-header=x-api-key`) and where the API key comes from: `global` (default; one key for the application, in an environment variable, with its key
 provider) or `per-call` (each call gives its own key, e.g. the user's; the client carries no key, same as
 `--key-per-call`). Each answer can be given as an option instead
-(`--endpoint`, `--path`, `--client`, `--actions`, `--envelope`, `--docs`, `--key-env`, `--no-key-provider`, `--key-per-call`); with `--no-interaction`, the defaults are taken.
+(`--endpoint`, `--path`, `--client`, `--actions`, `--envelope`, `--docs`, `--key-env`, `--no-key-provider`, `--key-per-call`, `--key-header`); with `--no-interaction`, the defaults are taken.
 
 In a terminal, the class name is autocompleted with the namespaces and classes already in `src/API`: type `Pa`, and
 `Paddle\` is proposed (grey text: right arrow or Tab to accept, up and down for the other matches), then `Paddle\Prices`.

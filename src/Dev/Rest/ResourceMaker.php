@@ -122,17 +122,19 @@ final class ResourceMaker
      *                             `withOptions(['auth_bearer' => $key])`. A scoped client applies its own `auth_bearer` at
      *                             request time, over a key given later with withOptions(): with a key in the client, the
      *                             key of the call would never be sent. $keyVariable and $keyProvider are then ignored.
+     * @param ?string $keyHeader   the header carrying the key (`x-api-key`) instead of `Authorization: Bearer`: the same
+     *                             goes for a header of the scope, which hides the one given with withOptions()
      */
-    public function clientConfiguration(string $client, ?string $baseUri, ?string $keyVariable = null, bool $keyProvider = true, bool $keyPerCall = false): string
+    public function clientConfiguration(string $client, ?string $baseUri, ?string $keyVariable = null, bool $keyProvider = true, bool $keyPerCall = false, ?string $keyHeader = null): string
     {
         $key = $keyVariable ?? $this->envVariable($client);
         $base = $this->envVariable($client, 'BASE_URI');
         if ($keyPerCall) {
             return \sprintf(<<<'YAML'
                 # Scoped HTTP client "%1$s", written by api-forge:make:resource --key-per-call: yours to edit. It carries
-                # the base URI and NO key, on purpose: a scoped client applies its own auth_bearer at request time, over
-                # a key given later with withOptions(), so a key here would replace the key of the call. Each call gives
-                # its key (the user's, say): $client->withOptions(['auth_bearer' => $key]).
+                # the base URI and NO key, on purpose: a scoped client applies its own auth_bearer or key header at request
+                # time, over a key given later with withOptions(), so a key here would replace the key of the call. Each call gives
+                # its key (the user's, say): $client->withOptions(%5$s).
                 #     %2$s=https://sandbox-api.example.com/   (optional, e.g. a sandbox)
 
                 parameters:
@@ -143,8 +145,10 @@ final class ResourceMaker
                             %1$s:
                                 base_uri: '%%env(%2$s)%%'
 
-                YAML, $client, $base, $baseUri ?? 'https://api.example.com/', null === $baseUri ? self::TODO_BASE_URI : '');
+                YAML, $client, $base, $baseUri ?? 'https://api.example.com/', null === $baseUri ? self::TODO_BASE_URI : '', $this->keyOption($keyHeader));
         }
+        $reference = '%env('.($keyProvider ? 'api_key:' : '').$key.')%';
+        $auth = null === $keyHeader ? "auth_bearer: '{$reference}'" : "headers:\n".str_repeat(' ', 20)."{$keyHeader}: '{$reference}'";
         $provider = $keyProvider
             ? \sprintf("# When it is empty, the key provider of this API gives it: %s, next to the resources (fill its TODO).\n", $this->apiKeyProviderName($client))
             : '';
@@ -167,9 +171,9 @@ final class ResourceMaker
                     scoped_clients:
                         %1$s:
                             base_uri: '%%env(%3$s)%%'
-                            auth_bearer: '%%env(%7$s%2$s)%%'
+                            %8$s
 
-            YAML, $client, $key, $base, $baseUri ?? 'https://api.example.com/', null === $baseUri ? self::TODO_BASE_URI : '', $provider, $keyProvider ? 'api_key:' : '');
+            YAML, $client, $key, $base, $baseUri ?? 'https://api.example.com/', null === $baseUri ? self::TODO_BASE_URI : '', $provider, $keyProvider ? 'api_key:' : '', $auth);
     }
 
     /**
@@ -267,6 +271,30 @@ final class ResourceMaker
             }
 
             PHP, $namespace, $api, $variable, $this->clientFile($client), $this->apiKeyProviderName($client));
+    }
+
+    /**
+     * Whether a string is usable as the name of an HTTP header (letters, digits, hyphens).
+     */
+    public function isHeaderName(string $name): bool
+    {
+        return 1 === preg_match('/^[A-Za-z][A-Za-z0-9-]*$/', $name);
+    }
+
+    /**
+     * How the key is sent, for the messages: `Authorization: Bearer <key>` or `x-api-key: <key>`.
+     */
+    public function keySent(?string $keyHeader): string
+    {
+        return null === $keyHeader ? 'Authorization: Bearer <key>' : $keyHeader.': <key>';
+    }
+
+    /**
+     * The options that give the key to one call: `['auth_bearer' => $key]` or `['headers' => ['x-api-key' => $key]]`.
+     */
+    public function keyOption(?string $keyHeader): string
+    {
+        return null === $keyHeader ? "['auth_bearer' => \$key]" : "['headers' => ['{$keyHeader}' => \$key]]";
     }
 
     /**
