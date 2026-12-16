@@ -1139,6 +1139,35 @@ final class WebAppTest extends TestCase
         self::assertSame('https://api2.shop.test/', Yaml::parseFile($this->project.'/config/api/shop/_api.yaml')['base_uri']);
     }
 
+    public function testTheKeyHeaderIsChosenInTheListOrTyped(): void
+    {
+        $this->createApi();
+        $form = ['base_uri' => 'https://api.shop.test/', 'sandbox_uri' => '', 'base_uri_env' => '', 'format' => 'json', 'auth_env' => 'SHOP_API_KEY', 'headers' => '', 'namespace' => ''];
+        $api = fn (): array => Yaml::parseFile($this->project.'/config/api/shop/_api.yaml')['auth'];
+
+        $page = $this->get('/api/shop/describe')->body;
+        foreach (['Authorization: Bearer', 'value="x-api-key"', 'value="api-key"', 'value="x-auth-token"', 'value="header">Another header'] as $expected) {
+            self::assertStringContainsString($expected, $page);
+        }
+
+        // From the list: a "header" authentication with that name, and the list shows it again
+        $this->post('/api/shop/describe', $form + ['auth_type' => 'x-api-key']);
+        self::assertSame(['type' => 'header', 'env' => 'SHOP_API_KEY', 'header' => 'x-api-key'], $api());
+        self::assertMatchesRegularExpression('/<option value="x-api-key" selected>/', $this->get('/api/shop/describe')->body);
+
+        // Another header: typed, and shown typed
+        $this->post('/api/shop/describe', $form + ['auth_type' => 'header', 'auth_header' => 'X-Shop-Token']);
+        self::assertSame(['type' => 'header', 'env' => 'SHOP_API_KEY', 'header' => 'X-Shop-Token'], $api());
+        $page = $this->get('/api/shop/describe')->body;
+        self::assertMatchesRegularExpression('/<option value="header" selected>/', $page);
+        self::assertStringContainsString('value="X-Shop-Token"', $page);
+
+        // A header that is not a name is refused, and the descriptor is left as it is
+        $bad = $this->post('/api/shop/describe', $form + ['auth_type' => 'header', 'auth_header' => 'x api key']);
+        self::assertStringContainsString('letters, digits and hyphens', $bad->body);
+        self::assertSame('X-Shop-Token', $api()['header']);
+    }
+
     public function testAKeyPerCallIsSavedAndShownByTheForm(): void
     {
         $this->createApi();

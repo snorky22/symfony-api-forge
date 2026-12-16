@@ -18,7 +18,7 @@ the command line: do a step in the browser and the next one in the terminal, or 
 
 | Step | The form | What it does |
 |---|---|---|
-| 1. Describe the API | name, base URI (and sandbox), the variable choosing the host, format, authentication (a variable, or a key given with each call), headers | writes `config/api/<api>/_api.yaml` |
+| 1. Describe the API | name, base URI (and sandbox), the variable choosing the host, format, authentication (bearer, basic, `x-api-key`, `api-key`, `x-auth-token` or another header; a variable, or a key given with each call), headers | writes `config/api/<api>/_api.yaml` |
 | 2. New endpoint | four screens: **Endpoint** (method and path: `POST` `/products`), **Request** (query parameters, and for POST, PUT and PATCH the body as JSON and its docs page), **Response** (the example as JSON, and its docs page), **Import** (the files it has, and a button) | each screen writes its files in `tests/Fixtures/<api>/` (`create-products.curl`, `.body.json`, `.json`, `.docs.md`…): the operation and the resource are worked out from the method and the path, and the endpoint can be left and continued from the dashboard; the last screen imports it |
 | 2a. Add an example (advanced) | operation, resource, optional variant; paste the request (cURL, or an array), the body, the response (JSON or array), the docs pages | for what the screens do not cover (an array example, a variant): writes the files with the right names, then imports |
 | 2b. Add a type file | name, JSON or array | writes `<name>-type.json` / `.array`, to point to from the examples |

@@ -120,9 +120,7 @@ final class MakeResourceCommand
                     'How is the API key sent?',
                     [
                         self::BEARER => 'Authorization: Bearer <key>',
-                        'x-api-key' => 'x-api-key: <key> (Exa, Anthropic, …)',
-                        'api-key' => 'api-key: <key>',
-                        'x-auth-token' => 'x-auth-token: <key>',
+                        ...ResourceMaker::KEY_HEADERS,
                         self::OTHER => 'Another header: you type its name',
                     ],
                     self::BEARER,

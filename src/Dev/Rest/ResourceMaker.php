@@ -177,6 +177,15 @@ final class ResourceMaker
     }
 
     /**
+     * The headers that carry an API key, proposed in the command and in the web form (besides `Authorization: Bearer`).
+     */
+    public const KEY_HEADERS = [
+        'x-api-key' => 'x-api-key: <key> (Exa, Anthropic, …)',
+        'api-key' => 'api-key: <key>',
+        'x-auth-token' => 'x-auth-token: <key>',
+    ];
+
+    /**
      * Name of the file registering the env var processor of `api_key:` (once for every API).
      */
     public const KEY_PROCESSOR_FILE = 'api_forge_key_processor.yaml';

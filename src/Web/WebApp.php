@@ -9,6 +9,7 @@ use Snorky22\ApiForge\Dev\Api\Example\PhpArrayExample;
 use Snorky22\ApiForge\Dev\Api\Generator\GenerateResult;
 use Snorky22\ApiForge\Dev\PhpArrayDumper;
 use Snorky22\ApiForge\Dev\PhpLiteral;
+use Snorky22\ApiForge\Dev\Rest\ResourceMaker;
 use Symfony\Component\Config\Definition\Exception\Exception as ConfigException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\String\Inflector\EnglishInflector;
@@ -370,10 +371,11 @@ final class WebApp
             'sandbox_uri' => (string) ($d['environments']['sandbox'] ?? ''),
             'base_uri_env' => (string) ($d['base_uri_env'] ?? ''),
             'format' => (string) ($d['format'] ?? 'json'),
-            'auth_type' => (string) ($d['auth']['type'] ?? 'bearer'),
+            // A header of the list is chosen in it; another one is typed
+            'auth_type' => 'header' === ($d['auth']['type'] ?? null) && isset(ResourceMaker::KEY_HEADERS[$d['auth']['header'] ?? '']) ? $d['auth']['header'] : (string) ($d['auth']['type'] ?? 'bearer'),
             'auth_env' => (string) ($d['auth']['env'] ?? ''),
             'auth_per_call' => ($d['auth']['per_call'] ?? false) ? '1' : '',
-            'auth_header' => (string) ($d['auth']['header'] ?? ''),
+            'auth_header' => isset(ResourceMaker::KEY_HEADERS[$d['auth']['header'] ?? '']) ? '' : (string) ($d['auth']['header'] ?? ''),
             'headers' => implode("\n", $headers),
             'namespace' => (string) ($d['namespace'] ?? ''),
         ];
@@ -439,6 +441,15 @@ final class WebApp
         }
         [] !== $headers ? $data['headers'] = $headers : $data = array_diff_key($data, ['headers' => true]);
 
+        // A header of the list is a "header" authentication with that name
+        if (isset(ResourceMaker::KEY_HEADERS[$values['auth_type']])) {
+            $values['auth_header'] = $values['auth_type'];
+            $values['auth_type'] = 'header';
+        }
+        $keyed = '' !== $values['auth_per_call'] || '' !== $values['auth_env'];
+        if ($keyed && 'header' === $values['auth_type'] && 1 !== preg_match('/^[A-Za-z][A-Za-z0-9-]*$/', $values['auth_header'])) {
+            $errors[] = 'The header of the key is its name: letters, digits and hyphens, e.g. X-Api-Key.';
+        }
         if ('' !== $values['auth_per_call']) {
             $data['auth'] = ['type' => $values['auth_type'], 'per_call' => true] + ('header' === $values['auth_type'] ? ['header' => $values['auth_header']] : []);
         } elseif ('' !== $values['auth_env']) {
@@ -2206,7 +2217,7 @@ final class WebApp
      */
     private function page(string $template, array $vars, string $title): Response
     {
-        return new Response(200, $this->view->render($template, $vars + ['token' => $this->token(), 'projectDir' => $this->config->projectDir, 'editor' => \in_array($template, ['file', 'api', 'notes', 'example_form', 'type_form', 'example_result', 'endpoint_request', 'endpoint_response', 'endpoint_import', 'webhook_form', 'webhook_result', 'webhooks'], true)], $title));
+        return new Response(200, $this->view->render($template, $vars + ['keyHeaders' => ResourceMaker::KEY_HEADERS, 'token' => $this->token(), 'projectDir' => $this->config->projectDir, 'editor' => \in_array($template, ['file', 'api', 'notes', 'example_form', 'type_form', 'example_result', 'endpoint_request', 'endpoint_response', 'endpoint_import', 'webhook_form', 'webhook_result', 'webhooks'], true)], $title));
     }
 
     private function error(int $status, string $message): Response

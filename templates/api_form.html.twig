@@ -39,7 +39,7 @@ authenticates. {% if edit %}Saving changes <code>config/api/{{ values.name }}/_a
         <div class="col-md-3">
             <label class="form-label" for="auth_type">Authentication</label>
             <select class="form-select" id="auth_type" name="auth_type">
-                {% for type, label in {'bearer': 'Bearer token', 'basic': 'Basic', 'header': 'Another header'} %}
+                {% for type, label in {'bearer': 'Authorization: Bearer <key>', 'basic': 'Authorization: Basic <user:password>'}|merge(keyHeaders)|merge({'header': 'Another header'}) %}
                     <option value="{{ type }}"{{ type == values.auth_type ? ' selected' }}>{{ label }}</option>
                 {% endfor %}
             </select>
