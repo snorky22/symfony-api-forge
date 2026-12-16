@@ -3,6 +3,15 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## 0.14.0 - 2026-12-16
+
+- Web interface: **New hand-written resource** (`/resource`, a button on the home page) is a form for
+  `api-forge:make:resource`: class, endpoint, path, client, actions, envelope, docs, and the key (one key in a variable
+  with or without a key provider, or each call gives its own; Bearer, `x-api-key`, `api-key`, `x-auth-token` or another
+  header). It runs the command in the application through the `CommandRunner` (as the doctor does), shows its output
+  and the equivalent command line. Every answer is checked before the command runs, and passed as `--option=value`,
+  so that none can be read as another option. The key itself is never asked in the browser.
+
 ## 0.13.0 - 2026-12-16
 
 - The web form of the API description offers the headers of `make:resource` (`x-api-key`, `api-key`,
