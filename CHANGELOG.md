@@ -3,6 +3,17 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## 0.12.0 - 2026-12-16
+
+`api-forge:generate`: a key per call.
+
+- `auth.per_call: true` in `_api.yaml` (instead of `env`) generates a scoped client without a key, for the key of the
+  user given with `withOptions()`. A key kept in a generated client was never overridden by the key of the call (the
+  trap of 0.10.0): the generated file now says so, and how to give the key for the type of auth. `auth.env` is
+  required unless `per_call` is true, and not allowed with it. The generated doctor does not expect a variable then.
+- The web form of the API description has a checkbox for it ("Each call gives its own key"); it is kept when the
+  form is saved again.
+
 ## 0.11.0 - 2026-12-16
 
 An API that reads its key in a header (Exa: `x-api-key`).
