@@ -49,6 +49,16 @@ shown on the next screens, to change or to keep).
 The dashboard of an API shows the five steps as done / next / to do, from the state of the files (the same
 information as `api-forge:guide`), then a **Webhooks** card.
 
+## Hand-written resources
+
+The other way to an API (see [Hand-written REST resources](rest-resources.md)): **New hand-written resource** on the
+home page is a form for `api-forge:make:resource`: the class, the endpoint, the actions, the scoped client, and for
+a client not declared yet where the API key comes from (one key in a variable, or each call gives its own) and how
+it is sent (Bearer, `x-api-key`, `api-key`, `x-auth-token`, another header). The button runs the command in your
+application with these answers as options, shows its output and the equivalent command line. The command keeps all
+the logic: a class that exists gets the missing actions, a declared client is reused, nothing is overwritten. The
+API key itself is never asked here: set it in `.env.local` (or leave it to the key provider).
+
 ## Webhooks
 
 | Screen | What you do | What it does |
@@ -143,8 +153,11 @@ A development tool that writes files, so:
   cannot reach it through DNS tricks);
 - every form carries a token made for the run of the server (a page of another site cannot submit it);
 - it refuses to start in the `prod` environment;
-- it writes only the examples of an API (`tests/Fixtures/<api>/`) and its descriptors (`config/api/<api>/`); file names
-  come from the server or from the files already in that folder, never from a path;
+- it writes the examples of an API (`tests/Fixtures/<api>/`), its descriptors (`config/api/<api>/`) and, for the steps
+  that generate, the code and the client configuration the commands write; file names come from the server or from the
+  files already in that folder, never from a path. The resource form passes its answers to `api-forge:make:resource`
+  as `--option=value` arguments of a process (no shell), after checking each one: a value cannot be read as another
+  option;
 - the API keys are never shown: they stay in `.env.local`, and the doctor runs as a console command.
 
 ## Customising the interface

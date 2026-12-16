@@ -74,6 +74,9 @@ final class WebApp
         if ('/clipboard' === $path) {
             return 'POST' === $request->method ? $this->saveClipboard($request) : $this->page('clipboard', [], 'Clipboard');
         }
+        if ('/resource' === $path) {
+            return 'POST' === $request->method ? $this->makeResource($request) : $this->resourceForm($this->resourceDefaults(), [], null);
+        }
         if ('/new' === $path) {
             return 'POST' === $request->method ? $this->createApi($request) : $this->page('api_form', ['values' => $this->apiDefaults(), 'errors' => [], 'edit' => false], 'New API');
         }
@@ -1986,6 +1989,103 @@ final class WebApp
             : null;
 
         return $this->page('doctor', ['api' => $api, 'result' => $result, 'hint' => $hint, 'command' => $this->commandLine('api-forge:doctor', $api), 'keyEnv' => $descriptor['auth']['env'] ?? null, 'hostEnv' => $descriptor['base_uri_env'] ?? null], 'Doctor');
+    }
+
+    // Hand-written resources (api-forge:make:resource)
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function resourceDefaults(): array
+    {
+        return ['class' => '', 'endpoint' => '', 'path' => '', 'client' => '', 'envelope' => '', 'docs' => '', 'actions' => ['list', 'get'], 'key_origin' => 'global', 'key_sent' => 'bearer', 'key_header' => '', 'key_env' => '', 'key_provider' => '1'];
+    }
+
+    /**
+     * @param array<string, mixed>                       $values
+     * @param list<string>                               $errors
+     * @param ?array{code: int, output: string, command: string} $result
+     */
+    private function resourceForm(array $values, array $errors, ?array $result): Response
+    {
+        return $this->page('resource_form', ['values' => $values, 'errors' => $errors, 'result' => $result, 'actions' => array_keys(ResourceMaker::ACTIONS)], 'New resource');
+    }
+
+    /**
+     * Runs api-forge:make:resource with the answers of the form as options: the command keeps all the logic (the client
+     * already declared, the key provider, the files it never overwrites), and runs in the application, which knows its
+     * configuration. The API key itself is never asked here: it goes in .env.local.
+     */
+    private function makeResource(Request $request): Response
+    {
+        $values = $this->resourceDefaults();
+        foreach (['class', 'endpoint', 'path', 'client', 'envelope', 'docs', 'key_origin', 'key_sent', 'key_header', 'key_env'] as $key) {
+            $values[$key] = trim($request->text($key));
+        }
+        $values['key_provider'] = $request->flag('key_provider') ? '1' : '';
+        $values['actions'] = array_values(array_filter((array) ($request->post['actions'] ?? []), 'is_string'));
+
+        [$arguments, $errors] = $this->resourceArguments($values);
+        if ([] !== $errors) {
+            return $this->resourceForm($values, $errors, null);
+        }
+        $command = [...$this->config->console, 'api-forge:make:resource', ...$arguments, '--no-ansi', '--no-interaction'];
+        [$code, $output] = $this->runner->run($command, $this->config->projectDir);
+
+        return $this->resourceForm($values, [], ['code' => $code, 'output' => trim($output), 'command' => $this->commandLine('api-forge:make:resource', ...array_map('escapeshellarg', $arguments))]);
+    }
+
+    /**
+     * The arguments of api-forge:make:resource for the answers of the form. Each value is checked here, so that none
+     * can be read as an option (the class is the only argument; the others come after "--name=").
+     *
+     * @param array<string, mixed> $values
+     *
+     * @return array{list<string>, list<string>} the arguments, and the errors
+     */
+    private function resourceArguments(array $values): array
+    {
+        $maker = new ResourceMaker();
+        $errors = [];
+        $class = trim((string) $values['class'], '\\ ');
+        if (1 !== preg_match('/^[A-Z]\w*(\\\\[A-Z]\w*)*$/', $class)) {
+            $errors[] = 'The class name is required: segments starting with a capital letter, separated by "\\", e.g. Paddle\\Prices.';
+        }
+        $arguments = [$class];
+
+        foreach (['endpoint' => 'endpoint', 'path' => 'path', 'envelope' => 'envelope', 'docs' => 'docs'] as $field => $option) {
+            if ('' !== $values[$field]) {
+                $arguments[] = '--'.$option.'='.$values[$field];
+            }
+        }
+        if ('' !== $values['client']) {
+            1 === preg_match('/^[A-Za-z0-9_.-]+$/', (string) $values['client']) ? $arguments[] = '--client='.$values['client'] : $errors[] = 'The service id of the client is made of letters, digits, ".", "_" and "-", e.g. paddle.client.';
+        }
+
+        $actions = array_values(array_intersect(array_keys(ResourceMaker::ACTIONS), $values['actions']));
+        $arguments[] = '--actions='.implode(',', $actions);
+
+        if ('per-call' === $values['key_origin']) {
+            $arguments[] = '--key-per-call';
+        } else {
+            if ('' !== $values['key_env']) {
+                $maker->isEnvName((string) $values['key_env']) ? $arguments[] = '--key-env='.$values['key_env'] : $errors[] = 'The variable of the key is made of capitals, digits and underscores, e.g. PADDLE_API_KEY.';
+            }
+            if ('' === $values['key_provider']) {
+                $arguments[] = '--no-key-provider';
+            }
+        }
+
+        $header = match (true) {
+            'bearer' === $values['key_sent'] || '' === $values['key_sent'] => null,
+            isset(ResourceMaker::KEY_HEADERS[$values['key_sent']]) => $values['key_sent'],
+            default => $values['key_header'],
+        };
+        if (null !== $header) {
+            $maker->isHeaderName((string) $header) ? $arguments[] = '--key-header='.$header : $errors[] = 'The header of the key is its name: letters, digits and hyphens, e.g. X-Api-Key.';
+        }
+
+        return [$arguments, $errors];
     }
 
     // Helpers
