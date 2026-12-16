@@ -1139,6 +1139,26 @@ final class WebAppTest extends TestCase
         self::assertSame('https://api2.shop.test/', Yaml::parseFile($this->project.'/config/api/shop/_api.yaml')['base_uri']);
     }
 
+    public function testAKeyPerCallIsSavedAndShownByTheForm(): void
+    {
+        $this->createApi();
+        $form = ['base_uri' => 'https://api.shop.test/', 'sandbox_uri' => '', 'base_uri_env' => '', 'format' => 'json', 'auth_type' => 'header', 'auth_header' => 'x-api-key', 'headers' => '', 'namespace' => ''];
+
+        // The variable typed before is dropped: a key given with each call has none
+        $saved = $this->post('/api/shop/describe', $form + ['auth_env' => 'SHOP_API_KEY', 'auth_per_call' => '1']);
+
+        self::assertSame(303, $saved->status);
+        self::assertSame(['type' => 'header', 'per_call' => true, 'header' => 'x-api-key'], Yaml::parseFile($this->project.'/config/api/shop/_api.yaml')['auth']);
+        self::assertMatchesRegularExpression('/id="auth_per_call"[^>]*checked/', $this->get('/api/shop/describe')->body);
+
+        // Saved again from the form: kept; unchecked: back to a variable
+        $this->post('/api/shop/describe', $form + ['auth_env' => '', 'auth_per_call' => '1']);
+        self::assertTrue(Yaml::parseFile($this->project.'/config/api/shop/_api.yaml')['auth']['per_call']);
+        $this->post('/api/shop/describe', $form + ['auth_env' => 'SHOP_API_KEY', 'auth_per_call' => '']);
+        self::assertSame(['type' => 'header', 'env' => 'SHOP_API_KEY', 'header' => 'x-api-key'], Yaml::parseFile($this->project.'/config/api/shop/_api.yaml')['auth']);
+        self::assertDoesNotMatchRegularExpression('/id="auth_per_call"[^>]*checked/', $this->get('/api/shop/describe')->body);
+    }
+
     public function testAnExistingEndpointCanBeEditedOrReplaced(): void
     {
         $this->createApi();

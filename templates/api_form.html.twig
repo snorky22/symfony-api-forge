@@ -48,6 +48,10 @@ authenticates. {% if edit %}Saving changes <code>config/api/{{ values.name }}/_a
             <label class="form-label" for="auth_env">Variable of the key</label>
             <input class="form-control" id="auth_env" name="auth_env" value="{{ values.auth_env }}" placeholder="e.g. SHOP_API_KEY">
             <div class="form-text">Its value goes in <code>.env.local</code>, never here.</div>
+            <div class="form-check mt-2">
+                <input class="form-check-input" type="checkbox" id="auth_per_call" name="auth_per_call" value="1"{{ values.auth_per_call ? ' checked' }}>
+                <label class="form-check-label" for="auth_per_call">Each call gives its own key <span class="text-secondary">(no variable: the client carries none)</span></label>
+            </div>
         </div>
         <div class="col-md-3">
             <label class="form-label" for="auth_header">Header <span class="text-secondary">(other header only)</span></label>

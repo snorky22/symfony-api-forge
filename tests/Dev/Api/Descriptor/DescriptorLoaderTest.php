@@ -291,4 +291,17 @@ final class DescriptorLoaderTest extends TestCase
 
         (new DescriptorLoader(new DescriptorStore($this->dir), new ShapeValidator()))->load('shop');
     }
+
+    public function testAKeyPerCallHasNoVariable(): void
+    {
+        $orders = ['orders' => ['resource' => 'orders', 'operations' => ['list' => ['method' => 'GET', 'path' => 'orders', 'response' => ['data' => 'list']]]]];
+
+        $api = $this->load(['base_uri' => 'https://x.test/v1', 'auth' => ['type' => 'header', 'header' => 'x-api-key', 'per_call' => true]] + self::API, $orders)->api;
+        self::assertTrue($api['auth']['per_call']);
+        self::assertNull($api['auth']['env']);
+        self::assertFalse($this->load(self::API, $orders)->api['auth']['per_call']);
+
+        self::assertSame(['_api.yaml: Invalid configuration for path "api.auth": A key given with each call has no environment variable: remove "env", or "per_call".'], $this->errors(['auth' => ['type' => 'bearer', 'env' => 'SHOP_API_KEY', 'per_call' => true]] + self::API, $orders));
+        self::assertSame(['_api.yaml: Invalid configuration for path "api.auth": The "env" key is required, unless "per_call" is true.'], $this->errors(['auth' => ['type' => 'bearer']] + self::API, $orders));
+    }
 }

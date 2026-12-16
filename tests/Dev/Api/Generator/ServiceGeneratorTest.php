@@ -457,4 +457,60 @@ final class ServiceGeneratorTest extends TestCase
         self::assertSame('https://api.test/v1/customers/7/export?format=csv', $response->getRequestUrl());
         self::assertContains('Accept: text/csv', $response->getRequestOptions()['headers']);
     }
+
+    /**
+     * The scoped client written for an auth of the descriptor.
+     *
+     * @return array{string, array<string, mixed>} the file, and the options of the scoped client
+     */
+    private function clientOf(array $auth): array
+    {
+        $filesystem = new Filesystem();
+        $dir = sys_get_temp_dir().'/service-generator-auth-'.bin2hex(random_bytes(4));
+        $filesystem->dumpFile($dir.'/exa/_api.yaml', Yaml::dump(['base_uri' => 'https://api.exa.ai/', 'namespace' => 'Exa', 'auth' => $auth], 10));
+        $filesystem->dumpFile($dir.'/exa/search.yaml', Yaml::dump(['resource' => 'search', 'operations' => ['list' => ['method' => 'GET', 'path' => 'search', 'response' => ['data' => 'list']]]], 10));
+        try {
+            $definition = (new DescriptorLoader(new DescriptorStore($dir), new ShapeValidator()))->load('exa');
+        } finally {
+            $filesystem->remove($dir);
+        }
+        $file = (new ServiceGenerator())->generate($definition, 'config/api/exa')['config/packages/api_exa.yaml'];
+
+        return [$file, Yaml::parse($file)['framework']['http_client']['scoped_clients']['exa.client']];
+    }
+
+    public function testAKeyPerCallWritesAClientWithoutAKey(): void
+    {
+        foreach (['bearer' => 'auth_bearer', 'basic' => 'auth_basic'] as $type => $option) {
+            [$file, $client] = $this->clientOf(['type' => $type, 'per_call' => true]);
+
+            self::assertSame(['base_uri' => 'https://api.exa.ai/'], $client);
+            self::assertStringNotContainsString('env(', $file);
+            self::assertStringContainsString("withOptions(['{$option}' =>", $file);
+        }
+
+        [$file, $client] = $this->clientOf(['type' => 'header', 'header' => 'x-api-key', 'per_call' => true]);
+        self::assertSame(['base_uri' => 'https://api.exa.ai/'], $client);
+        self::assertStringContainsString("withOptions(['headers' => ['x-api-key' => \$key]])", $file);
+
+        // and the key of the call reaches the API through the real scoped client
+        $sent = '(none)';
+        $mock = new MockHttpClient(static function (string $method, string $url, array $options) use (&$sent): MockResponse {
+            $sent = $options['normalized_headers']['x-api-key'][0] ?? '(none)';
+
+            return new MockResponse('{}');
+        });
+        $options = $client;
+        unset($options['base_uri']);
+        ScopingHttpClient::forBaseUri($mock, 'https://api.exa.ai/', $options)->withOptions(['headers' => ['x-api-key' => 'key-of-the-user']])->request('GET', 'search')->getContent();
+        self::assertSame('x-api-key: key-of-the-user', $sent);
+    }
+
+    public function testAKeyOfTheApplicationStaysInTheClientAndSaysSo(): void
+    {
+        [$file, $client] = $this->clientOf(['type' => 'header', 'header' => 'x-api-key', 'env' => 'EXA_API_KEY']);
+
+        self::assertSame(['x-api-key' => '%env(EXA_API_KEY)%'], $client['headers']);
+        self::assertStringContainsString('per_call: true', $file);
+    }
 }

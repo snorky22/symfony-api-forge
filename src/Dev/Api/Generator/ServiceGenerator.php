@@ -293,7 +293,7 @@ final class ServiceGenerator
     private function doctor(ApiDefinition $definition, string $source): string
     {
         $env = [];
-        if (isset($definition->api['auth'])) {
+        if (isset($definition->api['auth']) && !($definition->api['auth']['per_call'] ?? false)) {
             $env[$definition->api['auth']['env']] = 'credentials';
         }
         if (null !== $definition->webhooks) {
@@ -442,7 +442,18 @@ final class ServiceGenerator
         // "%" starts a container parameter: literal ones are doubled.
         $headers = array_map(static fn (string $value) => str_replace('%', '%%', $value), $api['headers']);
 
-        if (isset($api['auth'])) {
+        $notes = [];
+        if (isset($api['auth']) && ($api['auth']['per_call'] ?? false)) {
+            // No key in the client: a scoped client applies its own key at request time, over the one given with
+            // withOptions(), so a key here would hide the key of the call.
+            $option = match ($api['auth']['type']) {
+                'bearer' => "['auth_bearer' => \$key]",
+                'basic' => "['auth_basic' => \$credentials]",
+                'header' => "['headers' => ['{$api['auth']['header']}' => \$key]]",
+            };
+            $notes[] = 'The key is given with each call, so this client carries none: $client->withOptions('.$option.').';
+            $notes[] = 'A key written here would win over the key of the call (a scoped client applies its own at request time).';
+        } elseif (isset($api['auth'])) {
             $env = '%env('.$api['auth']['env'].')%';
             $parameters['env('.$api['auth']['env'].')'] = '';
             match ($api['auth']['type']) {
@@ -450,12 +461,13 @@ final class ServiceGenerator
                 'basic' => $client['auth_basic'] = $env,
                 'header' => $headers[$api['auth']['header']] = $env,
             };
+            $notes[] = 'This client carries the key of the application. A key given with withOptions() would NOT be sent:';
+            $notes[] = 'for a key per call, set "per_call: true" in the auth of the descriptor.';
         }
         if ([] !== $headers) {
             $client['headers'] = $headers;
         }
 
-        $notes = [];
         $framework = [];
         if (isset($elsewhere['client'])) {
             // Declared by api-forge:make:resource: its parameters too

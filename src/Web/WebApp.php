@@ -327,7 +327,7 @@ final class WebApp
      */
     private function apiDefaults(): array
     {
-        return ['name' => '', 'base_uri' => '', 'sandbox_uri' => '', 'base_uri_env' => '', 'format' => 'json', 'auth_type' => 'bearer', 'auth_env' => '', 'auth_header' => '', 'headers' => '', 'namespace' => ''];
+        return ['name' => '', 'base_uri' => '', 'sandbox_uri' => '', 'base_uri_env' => '', 'format' => 'json', 'auth_type' => 'bearer', 'auth_env' => '', 'auth_per_call' => '', 'auth_header' => '', 'headers' => '', 'namespace' => ''];
     }
 
     private function createApi(Request $request): Response
@@ -372,6 +372,7 @@ final class WebApp
             'format' => (string) ($d['format'] ?? 'json'),
             'auth_type' => (string) ($d['auth']['type'] ?? 'bearer'),
             'auth_env' => (string) ($d['auth']['env'] ?? ''),
+            'auth_per_call' => ($d['auth']['per_call'] ?? false) ? '1' : '',
             'auth_header' => (string) ($d['auth']['header'] ?? ''),
             'headers' => implode("\n", $headers),
             'namespace' => (string) ($d['namespace'] ?? ''),
@@ -438,7 +439,9 @@ final class WebApp
         }
         [] !== $headers ? $data['headers'] = $headers : $data = array_diff_key($data, ['headers' => true]);
 
-        if ('' !== $values['auth_env']) {
+        if ('' !== $values['auth_per_call']) {
+            $data['auth'] = ['type' => $values['auth_type'], 'per_call' => true] + ('header' === $values['auth_type'] ? ['header' => $values['auth_header']] : []);
+        } elseif ('' !== $values['auth_env']) {
             $data['auth'] = ['type' => $values['auth_type'], 'env' => $values['auth_env']] + ('header' === $values['auth_type'] ? ['header' => $values['auth_header']] : []);
         } else {
             unset($data['auth']);

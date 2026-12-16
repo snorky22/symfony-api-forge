@@ -20,6 +20,7 @@ auth:
     type: bearer                               # bearer, basic or header
     env: LEMONSQUEEZY_API_KEY                  # environment variable holding the secret
     # header: X-Api-Key                        # required for the "header" type
+    # per_call: true                           # each call gives its key: no "env", the client carries none
 review: []                                     # notes left by the importer
 ```
 
@@ -28,6 +29,13 @@ review: []                                     # notes left by the importer
 | `bearer` | `Authorization: Bearer <value>` | the token |
 | `basic` | `Authorization: Basic ...` | `user:password` |
 | `header` | `<header>: <value>` | the key |
+
+**A key per call.** With `env`, the generated client carries the key of the application and sends it with every
+request. When each call has its own key (the user's), write `per_call: true` instead of `env`: the generated client
+carries no key, and each call gives it: `$client->withOptions(['auth_bearer' => $key])`, `['auth_basic' => $credentials]`
+or `['headers' => ['X-Api-Key' => $key]]`, according to the type. Do not keep a key in the client in that case: a scoped
+client applies its own key at request time, over the one given later with `withOptions()`, so the key of the call would
+never be sent (the generated file says so). The doctor has no key then: its probe is refused unless the API allows it.
 
 ### Hosts: sandbox and live
 
