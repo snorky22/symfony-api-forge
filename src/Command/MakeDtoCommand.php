@@ -66,13 +66,28 @@ final class MakeDtoCommand
         return $names;
     }
 
+    /**
+     * The classes already in the source directory of the APIs, to show before asking (the prompt suggests nothing
+     * until a character is typed).
+     *
+     * @return list<string>
+     */
+    public function knownClasses(): array
+    {
+        return array_values(array_filter($this->suggestions(), static fn (string $name): bool => !str_ends_with($name, '\\')));
+    }
+
     public function __invoke(
         InputInterface $input,
         SymfonyStyle $io,
-        #[Argument('The DTO class, namespace included, e.g. "App\API\Paddle\Dto\Price"')] ?string $class = null,
+        #[Argument('The DTO class, namespace included, e.g. "App\API\Paddle\Dto\Price"', suggestedValues: [self::class, 'suggestions'])] ?string $class = null,
     ): int {
         if (null === $class && $input->isInteractive()) {
-            // Autocompleted (Tab) with the namespaces and classes already there, in a terminal
+            // Autocompleted with the namespaces and classes already there, in a terminal: type a letter, then Tab (or the arrows)
+            if ([] !== $known = $this->knownClasses()) {
+                $io->text(\sprintf('Classes in %s: %s', trim($this->namespace, '\\'), implode(', ', \array_slice($known, 0, 15)).(\count($known) > 15 ? ', ...' : '')));
+                $io->text('Type the first letters, then Tab (or the arrows) to complete.');
+            }
             $question = new Question('The DTO class you wrote, namespace included (e.g. App\API\Paddle\Dto\Price)');
             $question->setAutocompleterValues($this->suggestions());
             $class = $io->askQuestion($question);

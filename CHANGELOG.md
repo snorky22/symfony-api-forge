@@ -3,6 +3,11 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## 0.15.3 - 2026-12-21
+
+- `api-forge:make:dto`: the shell completion (`bin/console completion <shell>`) completes the class argument with the
+  same names, and the prompt lists the classes already there (it suggests nothing until a letter is typed).
+
 ## 0.15.2 - 2026-12-21
 
 - `api-forge:make:dto`: when it asks for the class, Tab completes the namespaces and classes already in the API

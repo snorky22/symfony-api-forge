@@ -11,6 +11,7 @@ use Snorky22\ApiForge\Dev\Rest\ResourceMaker;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandCompletionTester;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -84,8 +85,19 @@ final class MakeDtoCommandTest extends KernelTestCase
             $command->suggestions(),
         );
 
+        self::assertSame(['App\\API\\Other', 'App\\API\\Paddle\\Prices', 'App\\API\\Paddle\\UnitPrice'], $command->knownClasses());
+
         $nothing = new MakeDtoCommand(new DtoAnalyzer($this->dir), new DtoWriter(), new DtoSourceEditor(), new ResourceMaker(), $this->dir.'/none', 'App\\API', 'src/API');
         self::assertSame(['App\\API\\'], $nothing->suggestions());
+        self::assertSame([], $nothing->knownClasses());
+    }
+
+    public function testTheShellCompletesTheClassArgument(): void
+    {
+        $command = (new Application(self::bootKernel()))->find('api-forge:make:dto');
+
+        // The shell filters by what was typed: the command gives the whole list, the namespace of the APIs first
+        self::assertContains('App\\API\\', (new CommandCompletionTester($command))->complete(['App']));
     }
 
     public function testAsksForTheClassWhenNoneIsGiven(): void
