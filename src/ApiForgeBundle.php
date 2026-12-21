@@ -197,7 +197,8 @@ final class ApiForgeBundle extends AbstractBundle
         $services->set(DtoAnalyzer::class)->args(['$projectDir' => '%kernel.project_dir%']);
         $services->set(DtoWriter::class);
         $services->set(DtoSourceEditor::class);
-        $services->set(MakeDtoCommand::class);
+        $services->set(MakeDtoCommand::class)
+            ->args(['$projectDir' => '%kernel.project_dir%', '$namespace' => $config['rest']['namespace'], '$sourceDir' => $config['rest']['source_dir']]);
         $services->set(MakeResourceCommand::class)
             ->args(['$projectDir' => '%kernel.project_dir%', '$namespace' => $config['rest']['namespace'], '$sourceDir' => $config['rest']['source_dir'], '$configDir' => $config['rest']['config_dir'], '$generatedConfigDir' => $config['config_dir']]);
         $services->set(ServeCommand::class)

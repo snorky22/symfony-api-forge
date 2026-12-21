@@ -2,7 +2,12 @@
 
 namespace Snorky22\ApiForge\Tests\Command;
 
+use Snorky22\ApiForge\Command\MakeDtoCommand;
 use Snorky22\ApiForge\Core\Dto\DtoException;
+use Snorky22\ApiForge\Dev\Dto\DtoAnalyzer;
+use Snorky22\ApiForge\Dev\Dto\DtoSourceEditor;
+use Snorky22\ApiForge\Dev\Dto\DtoWriter;
+use Snorky22\ApiForge\Dev\Rest\ResourceMaker;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
@@ -64,6 +69,35 @@ final class MakeDtoCommandTest extends KernelTestCase
         $tester->execute(null === $class ? [] : ['class' => $class], ['interactive' => $interactive]);
 
         return $tester;
+    }
+
+    public function testSuggestsTheNamespacesAndClassesOfTheApis(): void
+    {
+        mkdir($this->dir.'/src/API/Paddle', 0o777, true);
+        touch($this->dir.'/src/API/Paddle/Prices.php');
+        touch($this->dir.'/src/API/Paddle/UnitPrice.php');
+        touch($this->dir.'/src/API/Other.php');
+        $command = new MakeDtoCommand(new DtoAnalyzer($this->dir), new DtoWriter(), new DtoSourceEditor(), new ResourceMaker(), $this->dir, 'App\\API', 'src/API');
+
+        self::assertSame(
+            ['App\\API\\', 'App\\API\\Other', 'App\\API\\Paddle\\', 'App\\API\\Paddle\\Prices', 'App\\API\\Paddle\\UnitPrice'],
+            $command->suggestions(),
+        );
+
+        $nothing = new MakeDtoCommand(new DtoAnalyzer($this->dir), new DtoWriter(), new DtoSourceEditor(), new ResourceMaker(), $this->dir.'/none', 'App\\API', 'src/API');
+        self::assertSame(['App\\API\\'], $nothing->suggestions());
+    }
+
+    public function testAsksForTheClassWhenNoneIsGiven(): void
+    {
+        $money = $this->write('Money', '    public string $amount;');
+
+        $tester = new CommandTester((new Application(self::bootKernel()))->find('api-forge:make:dto'));
+        $tester->setInputs([$money]);
+        $tester->execute([], ['interactive' => true]);
+
+        $tester->assertCommandIsSuccessful();
+        self::assertStringContainsString('// <api-forge:dto>', (string) file_get_contents($this->dir.'/Money.php'));
     }
 
     public function testAddsTheMethodsToTheClassAndToTheClassesItUses(): void

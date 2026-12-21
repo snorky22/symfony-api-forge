@@ -196,7 +196,7 @@ Adds `fromArray()`, `toArray()`, `fromJson()` and `toJson()` to a DTO class you 
 its properties use. See [DTO classes](dto.md) and the [walkthrough](dto-walkthrough.md).
 
 ```bash
-bin/console api-forge:make:dto [<class>]      # e.g. App\\API\\Paddle\\Dto\\Price; asked when missing
+bin/console api-forge:make:dto [<class>]      # e.g. App\\API\\Paddle\\Dto\\Price; asked when missing (Tab completes)
 bin/console api-forge:make:dto 'App\API\Paddle\Dto\Price'     # the same, in single quotes
 ```
 

@@ -18,7 +18,8 @@ final class Money
 bin/console api-forge:make:dto App\\API\\Paddle\\Dto\\Money
 ```
 
-The command asks for the class when it is not given (namespace included).
+The command asks for the class when it is not given (namespace included). In a terminal, Tab completes the namespaces
+and the classes already in the API directory (`api_forge.rest.source_dir`, `App\API\` in front), as `make:resource` does.
 
 > **Quote the name, or double the backslashes.** In a shell, an unquoted `App\API\Paddle\Dto\Money` loses its
 > backslashes and reaches PHP as `AppAPIPaddleDtoMoney`: the command answers *The class "AppAPIPaddleDtoMoney" is not

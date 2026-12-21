@@ -5,10 +5,12 @@ namespace Snorky22\ApiForge\Command;
 use Snorky22\ApiForge\Dev\Dto\DtoAnalyzer;
 use Snorky22\ApiForge\Dev\Dto\DtoSourceEditor;
 use Snorky22\ApiForge\Dev\Dto\DtoWriter;
+use Snorky22\ApiForge\Dev\Rest\ResourceMaker;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Question\Question;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -40,7 +42,28 @@ final class MakeDtoCommand
         private readonly DtoAnalyzer $analyzer,
         private readonly DtoWriter $writer,
         private readonly DtoSourceEditor $editor,
+        private readonly ResourceMaker $maker,
+        private readonly string $projectDir,
+        private readonly string $namespace,
+        private readonly string $sourceDir,
     ) {
+    }
+
+    /**
+     * The names to suggest when asking for the class: the namespaces and the classes already in the source directory of
+     * the APIs, with the namespace in front ("App\API\Paddle\", "App\API\Paddle\Price").
+     *
+     * @return list<string>
+     */
+    public function suggestions(): array
+    {
+        $prefix = trim($this->namespace, '\\').'\\';
+        $names = [$prefix];
+        foreach ($this->maker->existingNames(rtrim($this->projectDir, '/').'/'.trim($this->sourceDir, '/')) as $name) {
+            $names[] = $prefix.$name;
+        }
+
+        return $names;
     }
 
     public function __invoke(
@@ -49,7 +72,10 @@ final class MakeDtoCommand
         #[Argument('The DTO class, namespace included, e.g. "App\API\Paddle\Dto\Price"')] ?string $class = null,
     ): int {
         if (null === $class && $input->isInteractive()) {
-            $class = $io->ask('The DTO class you wrote, namespace included (e.g. App\API\Paddle\Dto\Price)');
+            // Autocompleted (Tab) with the namespaces and classes already there, in a terminal
+            $question = new Question('The DTO class you wrote, namespace included (e.g. App\API\Paddle\Dto\Price)');
+            $question->setAutocompleterValues($this->suggestions());
+            $class = $io->askQuestion($question);
         }
         $class = trim((string) $class, '\\ ');
         if ('' === $class) {
