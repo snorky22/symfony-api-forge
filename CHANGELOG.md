@@ -3,6 +3,11 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## 0.15.1 - 2026-12-21
+
+- `api-forge:make:dto`: documents that the class name must be quoted (or its backslashes doubled) in a shell, and when
+  the class is not found and the name has no backslash, the error says so.
+
 ## 0.15.0 - 2026-12-21
 
 - `api-forge:make:dto`: you write a DTO class (typed public properties, no methods), the command asks for its name

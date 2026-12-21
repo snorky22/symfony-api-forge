@@ -25,6 +25,9 @@ use Symfony\Component\Filesystem\Filesystem;
 
           <info>php %command.full_name% App\\API\\Paddle\\Dto\\Price</info>
 
+        In a shell, quote the name (<comment>'App\API\Paddle\Dto\Price'</comment>) or double its backslashes, as above: an unquoted backslash is removed
+        and the class is not found.
+
         A property <comment>$currencyCode</comment> is the JSON key <comment>currency_code</comment>; <comment>#[Key('order-items')]</comment> says another. A property typed
         <comment>?string</comment> may be null; with <comment>= null</comment> as default, the key may also be absent. A list of objects is an <comment>array</comment> with
         <comment>@var list<Money></comment> above it. Run the command again after changing the class: only the block between the markers is
@@ -70,7 +73,11 @@ final class MakeDtoCommand
                 ];
             }
         } catch (\InvalidArgumentException $e) {
-            $io->error($e->getMessage());
+            $message = $e->getMessage();
+            if (!str_contains($class, '\\') && !class_exists($class)) {
+                $message .= ' The name has no backslash: the shell removes the backslashes of an unquoted argument. Quote the name (\'App\\API\\Paddle\\Dto\\Price\') or double them (App\\\\API\\\\Paddle\\\\Dto\\\\Price).';
+            }
+            $io->error($message);
 
             return Command::FAILURE;
         }

@@ -197,7 +197,10 @@ its properties use. See [DTO classes](dto.md) and the [walkthrough](dto-walkthro
 
 ```bash
 bin/console api-forge:make:dto [<class>]      # e.g. App\\API\\Paddle\\Dto\\Price; asked when missing
+bin/console api-forge:make:dto 'App\API\Paddle\Dto\Price'     # the same, in single quotes
 ```
+
+Quote the class or double its backslashes: an unquoted backslash is removed by the shell and the class is not found.
 
 The methods go between `// <api-forge:dto>` and `// </api-forge:dto>`, before the closing brace of the class; running
 the command again replaces that block only. The command refuses (and writes nothing) a class it cannot read, one with

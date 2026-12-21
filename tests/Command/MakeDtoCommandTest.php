@@ -249,6 +249,12 @@ final class MakeDtoCommandTest extends KernelTestCase
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('is not found', preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '');
 
+        // A name the shell stripped of its backslashes gets a hint, one with backslashes does not
+        $tester = $this->make('AppAPIPaddleMoney');
+        self::assertStringContainsString('shell removes the backslashes', preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '');
+        $tester = $this->make('App\Nowhere\Missing');
+        self::assertStringNotContainsString('shell removes', preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '');
+
         // A leading backslash is fine
         $money = $this->write('Money', '    public string $amount;');
         self::assertSame(Command::SUCCESS, $this->make('\\'.$money)->getStatusCode());

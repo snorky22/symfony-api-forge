@@ -18,8 +18,14 @@ final class Money
 bin/console api-forge:make:dto App\\API\\Paddle\\Dto\\Money
 ```
 
-The command asks for the class when it is not given (namespace included). Nothing is computed at run time: every
-JSON key is written out in the class.
+The command asks for the class when it is not given (namespace included).
+
+> **Quote the name, or double the backslashes.** In a shell, an unquoted `App\API\Paddle\Dto\Money` loses its
+> backslashes and reaches PHP as `AppAPIPaddleDtoMoney`: the command answers *The class "AppAPIPaddleDtoMoney" is not
+> found* (it adds a hint when the name has no backslash). Write `'App\API\Paddle\Dto\Money'` (single quotes) or
+> `App\\API\\Paddle\\Dto\\Money`. When the command asks for the class, nothing is removed: type it as it is.
+
+Nothing is computed at run time: every JSON key is written out in the class.
 
 ## What you write
 
