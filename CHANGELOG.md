@@ -3,7 +3,7 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
-## Unreleased
+## 0.15.0 - 2026-12-21
 
 - `api-forge:make:dto`: you write a DTO class (typed public properties, no methods), the command asks for its name
   and adds `fromArray()` (strict, errors say the path: `Price > trial_period > TrialPeriod > interval: expected
