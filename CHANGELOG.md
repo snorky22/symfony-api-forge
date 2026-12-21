@@ -3,7 +3,7 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
-## 0.16.0 - 2026-12-21
+## 0.15.2 - 2026-12-21
 
 - `api-forge:make:dto`: when it asks for the class, Tab completes the namespaces and classes already in the API
   directory, as `make:resource` does.
