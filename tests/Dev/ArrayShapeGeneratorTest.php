@@ -154,4 +154,102 @@ final class ArrayShapeGeneratorTest extends TestCase
         self::assertStringContainsString('tags: list<mixed>,', $shape);
         self::assertStringContainsString('rows: list<array<string, mixed>>,', $shape);
     }
+
+    private function reuse(string $json, array $names = [], string $tag = 'phpstan-type Price'): string
+    {
+        return (new ArrayShapeGenerator())->docBlock(json_decode($json, false, 512, \JSON_THROW_ON_ERROR), $tag, true, $names);
+    }
+
+    public function testARepeatedStructureIsWrittenOnceAndNamedAfterItsKey(): void
+    {
+        $json = '{"unit_price": {"amount": "1", "currency_code": "USD"}, "overrides": [{"unit_price": {"amount": "2", "currency_code": "EUR"}}, {"unit_price": {"amount": "3", "currency_code": "GBP"}}]}';
+
+        $expected = <<<'DOC'
+            /**
+             * @phpstan-type UnitPrice array{
+             *     amount: string,
+             *     currency_code: string,
+             * }
+             * @phpstan-type Price array{
+             *     unit_price: UnitPrice,
+             *     overrides: list<array{
+             *         unit_price: UnitPrice,
+             *     }>,
+             * }
+             */
+            DOC;
+
+        self::assertSame($expected, $this->reuse($json));
+    }
+
+    public function testTheNamesAreChosenByKey(): void
+    {
+        $json = '{"a": {"x": 1, "y": 2}, "b": {"x": 1, "y": 2}}';
+
+        self::assertStringContainsString('@phpstan-type Money array{', $this->reuse($json, ['a' => 'Money']));
+        self::assertStringContainsString("a: Money,\n", $this->reuse($json, ['a' => 'Money']));
+        self::assertStringContainsString("b: Money,\n", $this->reuse($json, ['a' => 'Money']));
+    }
+
+    public function testAStructureThatAppearsOnceStaysInline(): void
+    {
+        $json = '{"a": {"x": 1, "y": 2}, "b": {"x": "1", "y": 2}, "c": {"only": 1}, "d": {"only": 1}}';
+
+        $doc = $this->reuse($json);
+        self::assertStringNotContainsString('@phpstan-type A ', $doc);
+        self::assertStringNotContainsString('@phpstan-type B ', $doc);
+        // One key: not worth a name
+        self::assertStringNotContainsString('@phpstan-type C ', $doc);
+        self::assertSame(1, substr_count($doc, '@phpstan-type'));
+    }
+
+    public function testAStructureRepeatedOnlyInsideARepeatedStructureIsNotNamedOnItsOwn(): void
+    {
+        $json = '{"first": {"price": {"amount": "1", "currency": "USD"}, "label": "a"}, "second": {"price": {"amount": "1", "currency": "USD"}, "label": "a"}}';
+
+        $doc = $this->reuse($json);
+        self::assertStringContainsString('@phpstan-type First array{', $doc);
+        self::assertSame(2, substr_count($doc, '@phpstan-type'));
+        self::assertStringContainsString("price: array{\n", $doc);
+    }
+
+    public function testANameNeverCollidesWithTheMainTypeOrAnotherName(): void
+    {
+        $json = '{"price": {"a": 1, "b": 2}, "price2": {"a": 1, "b": 2}, "prices": [{"c": 1, "d": 2}, {"c": 1, "d": 2}], "again": {"a": "x", "b": "y"}, "again2": {"a": "x", "b": "y"}}';
+
+        $doc = $this->reuse($json, ['again' => 'Price']);
+        self::assertStringContainsString('@phpstan-type Price2 array{', $doc);
+        self::assertStringContainsString('@phpstan-type Price3 array{', $doc);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function keyNames(): iterable
+    {
+        yield 'list of structures' => ['unit_price_overrides', 'UnitPriceOverride'];
+        yield 'plural' => ['prices', 'Price'];
+        yield 'ies' => ['currencies', 'Currency'];
+        yield 'status stays' => ['status', 'Status'];
+        yield 'address stays' => ['address', 'Address'];
+        yield 'camel case' => ['billingCycle', 'BillingCycle'];
+        yield 'dashes' => ['order-items', 'OrderItem'];
+        yield 'digits only' => ['404', 'Shape404'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('keyNames')]
+    public function testNamesFromKeys(string $key, string $name): void
+    {
+        $json = \sprintf('{%s: [{"a": 1, "b": 2}], "other": {"a": 1, "b": 2}}', json_encode($key));
+
+        self::assertStringContainsString('@phpstan-type '.$name.' array{', $this->reuse($json));
+    }
+
+    public function testWithoutReuseTheShapeIsUnchanged(): void
+    {
+        $json = '{"a": {"x": 1, "y": 2}, "b": {"x": 1, "y": 2}}';
+        $data = json_decode($json, false, 512, \JSON_THROW_ON_ERROR);
+
+        self::assertStringNotContainsString('@phpstan-type', (new ArrayShapeGenerator())->docBlock($data, 'var'));
+    }
 }

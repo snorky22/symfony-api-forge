@@ -10,6 +10,7 @@ use Snorky22\ApiForge\Command\CallCommand;
 use Snorky22\ApiForge\Command\DoctorCommand;
 use Snorky22\ApiForge\Command\GuideCommand;
 use Snorky22\ApiForge\Command\JsonToPhpCommand;
+use Snorky22\ApiForge\Command\MakeDtoCommand;
 use Snorky22\ApiForge\Command\MakeResourceCommand;
 use Snorky22\ApiForge\Command\MakeWebhookCommand;
 use Snorky22\ApiForge\Command\ServeCommand;
@@ -42,6 +43,10 @@ use Snorky22\ApiForge\Dev\Api\Import\WebhookMerger;
 use Snorky22\ApiForge\Dev\ArrayShapeGenerator;
 use Snorky22\ApiForge\Dev\Doctor\AbstractApiDoctor;
 use Snorky22\ApiForge\Dev\Doctor\ApiDiagnosis;
+use Snorky22\ApiForge\Dev\Dto\DtoAnalyzer;
+use Snorky22\ApiForge\Dev\Dto\DtoDocTypes;
+use Snorky22\ApiForge\Dev\Dto\DtoSourceEditor;
+use Snorky22\ApiForge\Dev\Dto\DtoWriter;
 use Snorky22\ApiForge\Dev\Guide;
 use Snorky22\ApiForge\Dev\LenientJsonDecoder;
 use Snorky22\ApiForge\Dev\PhpArrayDumper;
@@ -188,6 +193,11 @@ final class ApiForgeBundle extends AbstractBundle
                 '$configDir' => $config['rest']['config_dir'],
                 '$generatedConfigDir' => $config['config_dir'],
             ]);
+        $services->set(DtoDocTypes::class);
+        $services->set(DtoAnalyzer::class)->args(['$projectDir' => '%kernel.project_dir%']);
+        $services->set(DtoWriter::class);
+        $services->set(DtoSourceEditor::class);
+        $services->set(MakeDtoCommand::class);
         $services->set(MakeResourceCommand::class)
             ->args(['$projectDir' => '%kernel.project_dir%', '$namespace' => $config['rest']['namespace'], '$sourceDir' => $config['rest']['source_dir'], '$configDir' => $config['rest']['config_dir'], '$generatedConfigDir' => $config['config_dir']]);
         $services->set(ServeCommand::class)

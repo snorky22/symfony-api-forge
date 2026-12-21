@@ -444,4 +444,5 @@ To look at a JSON example as PHP, or to get its PHPDoc shape (e.g. for test fixt
 ```bash
 bin/console api-forge:json-to-php path/to/example.json --shape
 pbpaste | bin/console api-forge:json-to-php --shape-only --tag='phpstan-type Order'
+pbpaste | bin/console api-forge:json-to-php --shape-only --tag='phpstan-type Order' --reuse   # a repeated structure is named once
 ```

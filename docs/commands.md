@@ -190,6 +190,19 @@ variable holding the API key, then offers to store the key in `.env.local` (hidd
 When the class exists, the command asks for its endpoint if the class records none, offers the actions it does not
 have yet and adds those chosen (`--endpoint`, `--actions` without interaction); the rest of the file is kept as it is.
 
+## `api-forge:make:dto`
+
+Adds `fromArray()`, `toArray()`, `fromJson()` and `toJson()` to a DTO class you wrote (typed public properties, no methods), and to the classes
+its properties use. See [DTO classes](dto.md) and the [walkthrough](dto-walkthrough.md).
+
+```bash
+bin/console api-forge:make:dto [<class>]      # e.g. App\\API\\Paddle\\Dto\\Price; asked when missing
+```
+
+The methods go between `// <api-forge:dto>` and `// </api-forge:dto>`, before the closing brace of the class; running
+the command again replaces that block only. The command refuses (and writes nothing) a class it cannot read, one with
+its own `fromArray()`, `toArray()`, `fromJson()` or `toJson()`, and the classes of `vendor/`.
+
 ## `api-forge:make:webhook`
 
 Writes the hand-written webhooks of an API ([Hand-written webhooks](webhooks.md#hand-written-webhooks)): the request
@@ -241,6 +254,32 @@ bin/console api-forge:json-to-php [<json-file>]        # reads stdin without a f
 | `-s`, `--shape` | | Also print the PHPDoc shape |
 | `--shape-only` | | Print only the PHPDoc shape |
 | `--tag` | `var` | PHPDoc tag, e.g. `return` or `phpstan-type Order` |
+| `--reuse` | | Write a structure that appears several times once, as a named `@phpstan-type` |
+| `--name` | | With `--reuse`: the name of a repeated structure by its key, `--name=unit_price=Money` (repeatable) |
+
+A structure that appears several times (an amount and its currency, a duration…) is written in full each time by
+default. With `--reuse`, a structure of two keys or more that is found at least twice, written the same, is declared
+once and the shapes refer to its name:
+
+```bash
+bin/console api-forge:json-to-php price.json --shape-only --reuse --tag='phpstan-type Price' --name=billing_cycle=Duration
+```
+
+```php
+/**
+ * @phpstan-type UnitPrice array{amount: string, currency_code: string}
+ * @phpstan-type Duration array{interval: string, frequency: int}
+ * @phpstan-type Price array{unit_price: UnitPrice, billing_cycle: Duration, trial_period: Duration, ...}
+ */
+```
+
+(shown on one line here; the command writes them multi-line.) The name comes from the key where the structure is
+first found, in StudlyCase with its last word in the singular (`unit_price_overrides` gives `UnitPriceOverride`); the
+heuristic is naive, `--name` overrides it. A name that collides with another, or with the main type, gets a number.
+Structures that are the same only inside an already named structure are not named on their own, and a name that
+ends up used once is dropped: the structure goes back inline. The names belong in the docblock of the class; to use
+them in another class, `@phpstan-import-type Money from Prices`. `--reuse` applies to this command only: the
+descriptors and generated services still write their shapes in full.
 
 ## `api-forge:yaml-to-php`
 

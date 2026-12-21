@@ -1,0 +1,93 @@
+<?php
+
+namespace Snorky22\ApiForge\Command;
+
+use Snorky22\ApiForge\Dev\Dto\DtoAnalyzer;
+use Snorky22\ApiForge\Dev\Dto\DtoSourceEditor;
+use Snorky22\ApiForge\Dev\Dto\DtoWriter;
+use Symfony\Component\Console\Attribute\Argument;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Style\SymfonyStyle;
+use Symfony\Component\Filesystem\Filesystem;
+
+#[AsCommand(
+    name: 'api-forge:make:dto',
+    description: 'Adds fromArray(), toArray(), fromJson() and toJson() to a DTO class you wrote (typed public properties), and to the classes it uses',
+    help: <<<'HELP'
+        You write the class, with typed public properties and no methods:
+
+          <comment>final class Money { public string $amount; public string $currencyCode; }</comment>
+
+        The command asks for its name (namespace included) and adds <comment>fromArray()</comment> (the decoded JSON to the object),
+        <comment>toArray()</comment>, <comment>fromJson()</comment> and <comment>toJson()</comment> (the same as JSON text, for a database column) to it, between two marker comments. The classes its properties use get theirs too.
+
+          <info>php %command.full_name% App\\API\\Paddle\\Dto\\Price</info>
+
+        A property <comment>$currencyCode</comment> is the JSON key <comment>currency_code</comment>; <comment>#[Key('order-items')]</comment> says another. A property typed
+        <comment>?string</comment> may be null; with <comment>= null</comment> as default, the key may also be absent. A list of objects is an <comment>array</comment> with
+        <comment>@var list<Money></comment> above it. Run the command again after changing the class: only the block between the markers is
+        replaced.
+        HELP,
+)]
+final class MakeDtoCommand
+{
+    public function __construct(
+        private readonly DtoAnalyzer $analyzer,
+        private readonly DtoWriter $writer,
+        private readonly DtoSourceEditor $editor,
+    ) {
+    }
+
+    public function __invoke(
+        InputInterface $input,
+        SymfonyStyle $io,
+        #[Argument('The DTO class, namespace included, e.g. "App\API\Paddle\Dto\Price"')] ?string $class = null,
+    ): int {
+        if (null === $class && $input->isInteractive()) {
+            $class = $io->ask('The DTO class you wrote, namespace included (e.g. App\API\Paddle\Dto\Price)');
+        }
+        $class = trim((string) $class, '\\ ');
+        if ('' === $class) {
+            $io->error('The class is required: the DTO class you wrote, namespace included.');
+
+            return Command::FAILURE;
+        }
+
+        try {
+            $classes = $this->analyzer->analyze($class);
+            $files = [];
+            foreach ($classes as $dto) {
+                if (isset($files[$dto->file])) {
+                    throw new \InvalidArgumentException(\sprintf('%s and %s are in the same file: one class per file.', $files[$dto->file]['class'], $dto->class));
+                }
+                $code = (string) file_get_contents($dto->file);
+                $files[$dto->file] = [
+                    'class' => $dto->class,
+                    'old' => $code,
+                    'new' => $this->editor->apply($code, new \ReflectionClass($dto->class), $this->writer->block($dto)),
+                ];
+            }
+        } catch (\InvalidArgumentException $e) {
+            $io->error($e->getMessage());
+
+            return Command::FAILURE;
+        }
+
+        $filesystem = new Filesystem();
+        $rows = [];
+        foreach ($files as $file => $change) {
+            $state = $change['old'] === $change['new'] ? 'unchanged' : (str_contains($change['old'], DtoWriter::START) ? 'updated' : 'added');
+            if ('unchanged' !== $state) {
+                $filesystem->dumpFile($file, $change['new']);
+            }
+            $rows[] = [$state, $change['class']];
+        }
+        $io->table(['', 'Class'], $rows);
+        $io->success(\sprintf('fromArray(), toArray(), fromJson() and toJson() in %d class%s.', \count($files), 1 === \count($files) ? '' : 'es'));
+        $io->text(\sprintf('Use: \%s::fromArray($response[\'data\'])  (the keys that are not properties are left out).', $class));
+
+        return Command::SUCCESS;
+    }
+}

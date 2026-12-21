@@ -3,6 +3,28 @@
 All notable changes are documented in this file. The project follows [Semantic Versioning](https://semver.org);
 until 1.0, minor versions may contain breaking changes.
 
+## Unreleased
+
+- `api-forge:make:dto`: you write a DTO class (typed public properties, no methods), the command asks for its name
+  and adds `fromArray()` (strict, errors say the path: `Price > trial_period > TrialPeriod > interval: expected
+  string, got int`), `toArray()`, and `fromJson()` / `toJson()` (the same as JSON text, for a database: compact, `{}`
+  for an object with no key, `DtoException` for text that is not a JSON object) to it, between two marker comments, and to the classes its properties use.
+  Scalars, nullable (`?string`), optional (`= null`: the key may be absent), objects, lists of objects or scalars
+  (`@var list<Money>`), free arrays, `mixed`; the JSON key is the property in snake_case, or `#[Key('order-items')]`.
+  Running it again replaces only the block between the markers; a class with its own `fromArray()`/`toArray()`, in
+  `vendor/`, or that cannot be read is refused, and nothing is written when one class fails. The helper classes are
+  written in full in the generated code: nothing to import. Runtime layer: `Core/Dto` (`Fields`, `Json`,
+  `DtoException`, `Key`). See `docs/dto.md` and `docs/dto-walkthrough.md`. DTOs are optional: resources still return arrays.
+- `Naming::singular()` and `Naming::itemClassName()`: the class name of the items of a list (`unit_price_overrides`
+  gives `UnitPriceOverride`); `json-to-php --reuse` uses it too (its names for keys like `taxes` change slightly).
+
+- `api-forge:json-to-php --reuse`: a structure that appears several times in the example (an amount and its
+  currency, a duration…) is declared once, as a named `@phpstan-type`, and the shape refers to its name instead of
+  repeating it. The name comes from the key (`unit_price` gives `UnitPrice`), or from `--name=unit_price=Money`.
+  Only structures of two keys or more are named; a name used once is dropped. `ArrayShapeGenerator::docBlock()` has
+  two new arguments for it, and `generateWithAliases()` returns the named types and the main shape. Descriptors and
+  generated services are unchanged.
+
 ## 0.14.0 - 2026-12-16
 
 - Web interface: **New hand-written resource** (`/resource`, a button on the home page) is a form for

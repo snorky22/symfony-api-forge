@@ -128,6 +128,8 @@ generated code and configuration, and a webhook consumer.
 | [Commands](docs/commands.md) | Console commands and their options |
 | [Generated services](docs/generated-services.md) | Using the generated code, the runtime layer, errors, pagination |
 | [Hand-written REST resources](docs/rest-resources.md) | The other way: one class per resource, CRUD interfaces, only what you use |
+| [DTO walkthrough](docs/dto-walkthrough.md) | You write the class, `api-forge:make:dto` adds its methods: step by step (Paddle prices) |
+| [DTO classes](docs/dto.md) | `api-forge:make:dto`: what to write in the class, what is added, the messages |
 | [Doctor](docs/doctor.md) | Generated doctors: what they check, the probe |
 | [Webhooks](docs/webhooks.md) | Receiving webhooks: setup, consumers, payload types, simulated deliveries, testing |
 | [Roadmap](docs/roadmap.md) | Known limitations and next steps |

@@ -3,6 +3,7 @@
 namespace Snorky22\ApiForge\Dev;
 
 use Snorky22\ApiForge\Dev\Api\Docs\DocsEntry;
+use Snorky22\ApiForge\Dev\Api\Naming;
 
 /**
  * Infers a PHPDoc array shape (PHPStan / Psalm / PhpStorm syntax) from example data.
@@ -16,9 +17,29 @@ final class ArrayShapeGenerator
     private const INDENT = '    ';
     private const SCALAR_ORDER = ['int', 'float', 'string', 'bool'];
 
-    public function docBlock(mixed $data, string $tag = 'var'): string
+    /**
+     * @param bool                 $reuse a structure that appears several times is written once, as a named
+     *                                    `@phpstan-type`, and the shapes refer to it (the names belong in the
+     *                                    docblock of the class)
+     * @param array<string, string> $names the name to give to a repeated structure, by the key it is found under
+     *                                    (`unit_price` => `Money`)
+     */
+    public function docBlock(mixed $data, string $tag = 'var', bool $reuse = false, array $names = []): string
     {
-        $lines = explode("\n", '@'.$tag.' '.$this->generate($data));
+        $blocks = [];
+        if ($reuse) {
+            $reserved = 1 === preg_match('/^phpstan-type\s+(\w+)/', $tag, $matches) ? [$matches[1]] : [];
+            $result = $this->generateWithAliases($data, $names, $reserved);
+            foreach ($result['aliases'] as $name => $body) {
+                $blocks[] = '@phpstan-type '.$name.' '.$body;
+            }
+            $shape = $result['shape'];
+        } else {
+            $shape = $this->generate($data);
+        }
+        $blocks[] = '@'.$tag.' '.$shape;
+
+        $lines = explode("\n", implode("\n", $blocks));
 
         return "/**\n".implode("\n", array_map(static fn (string $line) => rtrim(' * '.$line), $lines))."\n */";
     }
@@ -59,6 +80,94 @@ final class ArrayShapeGenerator
         }
 
         return $this->render($type, 0, '', $docs);
+    }
+
+    /**
+     * Generates the shape of the data, with a name for each structure that appears more than once.
+     *
+     * A structure is the same when it is written the same (keys, optional keys, types). Only objects of two keys or
+     * more are named. A name that ends up written once is not kept: the structure goes back inline.
+     *
+     * @param array<string, string> $names    the name to give to a repeated structure, by the key it is found under
+     * @param list<string>          $reserved names that are taken (the one of the main type)
+     *
+     * @return array{aliases: array<string, string>, shape: string} the body of each named type, and the main shape
+     */
+    public function generateWithAliases(mixed $data, array $names = [], array $reserved = []): array
+    {
+        $type = $this->infer($data);
+
+        $found = [];
+        $this->collectShapes($type, '', $found);
+        $named = $this->aliasNames($found, $names, $reserved);
+
+        while (true) {
+            $aliases = new ShapeAliases($named);
+            $shape = $this->render($type, 0, '', [], $aliases);
+            $once = array_filter($named, static fn (string $name) => ($aliases->uses[$name] ?? 0) < 2);
+            if ([] === $once) {
+                return ['aliases' => $aliases->bodies, 'shape' => $shape];
+            }
+            $named = array_diff_key($named, $once);
+        }
+    }
+
+    /**
+     * @param array<string, array{count: int, path: string}> $found
+     */
+    private function collectShapes(array $type, string $path, array &$found): void
+    {
+        if (null !== $type['shape']) {
+            if (\count($type['shape']['keys']) >= 2) {
+                $signature = $this->renderShape($type['shape'], 0, '', []);
+                $found[$signature] ??= ['count' => 0, 'path' => $path];
+                ++$found[$signature]['count'];
+            }
+            foreach ($type['shape']['keys'] as $key => $entry) {
+                $this->collectShapes($entry['type'], ('' === $path ? '' : $path.'.').$key, $found);
+            }
+        }
+        if (null !== $type['list'] && null !== $type['list']['item']) {
+            $this->collectShapes($type['list']['item'], $path.'[]', $found);
+        }
+    }
+
+    /**
+     * @param array<string, array{count: int, path: string}> $found
+     * @param array<string, string>                           $given
+     * @param list<string>                                    $reserved
+     *
+     * @return array<string, string> the name of each repeated shape, by the shape written in full
+     */
+    private function aliasNames(array $found, array $given, array $reserved): array
+    {
+        $taken = array_fill_keys($reserved, true);
+        $names = [];
+        foreach ($found as $signature => $info) {
+            if ($info['count'] < 2) {
+                continue;
+            }
+            $key = (string) preg_replace('/^.*\./', '', rtrim($info['path'], '[]'));
+            $base = $given[$key] ?? self::studly($key);
+            $name = $base;
+            for ($i = 2; isset($taken[$name]); ++$i) {
+                $name = $base.$i;
+            }
+            $taken[$name] = true;
+            $names[$signature] = $name;
+        }
+
+        return $names;
+    }
+
+    /**
+     * `unit_price_overrides` gives `UnitPriceOverride`: the key in StudlyCase, its last word in the singular.
+     */
+    private static function studly(string $key): string
+    {
+        $name = Naming::itemClassName($key);
+
+        return '' === $name || ctype_digit($name[0]) ? 'Shape'.$name : $name;
     }
 
     /**
@@ -121,15 +230,15 @@ final class ArrayShapeGenerator
     /**
      * @param array<string, DocsEntry> $docs
      */
-    private function render(array $type, int $level, string $path, array $docs): string
+    private function render(array $type, int $level, string $path, array $docs, ?ShapeAliases $aliases = null): string
     {
         $entry = $docs[$path] ?? null;
         $members = [];
         if (null !== $type['shape']) {
-            $members[] = $this->renderShape($type['shape'], $level, $path, $docs);
+            $members[] = $this->renderShape($type['shape'], $level, $path, $docs, $aliases);
         }
         if (null !== $type['list']) {
-            $members[] = 'list<'.(null === $type['list']['item'] ? 'mixed' : $this->render($type['list']['item'], $level, $path.'[]', $docs)).'>';
+            $members[] = 'list<'.(null === $type['list']['item'] ? 'mixed' : $this->render($type['list']['item'], $level, $path.'[]', $docs, $aliases)).'>';
         }
         foreach (self::SCALAR_ORDER as $scalar) {
             if (isset($type['scalars'][$scalar])) {
@@ -187,11 +296,32 @@ final class ArrayShapeGenerator
     /**
      * @param array<string, DocsEntry> $docs
      */
-    private function renderShape(array $shape, int $level, string $path, array $docs): string
+    private function renderShape(array $shape, int $level, string $path, array $docs, ?ShapeAliases $aliases = null): string
     {
         if ([] === $shape['keys']) {
             return 'array<string, mixed>';
         }
+
+        // A structure that has a name is written once, at the top level, and referred to by its name
+        if (null !== $aliases && isset($aliases->names[$signature = $this->renderShape($shape, 0, '', [])])) {
+            $name = $aliases->names[$signature];
+            $aliases->uses[$name] = ($aliases->uses[$name] ?? 0) + 1;
+            if (!isset($aliases->bodies[$name])) {
+                $aliases->bodies[$name] = '';
+                $aliases->bodies[$name] = $this->renderShapeKeys($shape, 0, '', [], $aliases);
+            }
+
+            return $name;
+        }
+
+        return $this->renderShapeKeys($shape, $level, $path, $docs, $aliases);
+    }
+
+    /**
+     * @param array<string, DocsEntry> $docs
+     */
+    private function renderShapeKeys(array $shape, int $level, string $path, array $docs, ?ShapeAliases $aliases): string
+    {
 
         $indent = str_repeat(self::INDENT, $level + 1);
         // Keys the docs require that some items go without: two or more of them are alternative forms of the item (a
@@ -211,7 +341,7 @@ final class ArrayShapeGenerator
             // The documentation says what is required; the example only says what it shows (a trimmed example does not
             // make a required key optional), except for alternative forms
             $optional = (isset($alternatives[$key]) || (null !== $documented ? !$documented->required : $entry['count'] < $shape['count'])) ? '?' : '';
-            $lines[] = $indent.$this->renderKey((string) $key).$optional.': '.$this->render($entry['type'], $level + 1, $childPath, $docs).',';
+            $lines[] = $indent.$this->renderKey((string) $key).$optional.': '.$this->render($entry['type'], $level + 1, $childPath, $docs, $aliases).',';
         }
 
         return "array{\n".implode("\n", $lines)."\n".str_repeat(self::INDENT, $level).'}';

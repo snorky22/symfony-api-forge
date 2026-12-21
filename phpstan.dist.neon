@@ -13,6 +13,9 @@ parameters:
         - src/Command/MakeResourceCommand.php
         - src/Command/MakeWebhookCommand.php
         - src/Core/Webhook
+        - src/Core/Dto
+        - src/Dev/Dto
+        - src/Command/MakeDtoCommand.php
         - src/Dev/Webhook/WebhookMaker.php
         - tests/Core/Auth
         - tests/Core/Rest
@@ -24,3 +27,5 @@ parameters:
         - tests/Command/MakeResourceCommandTest.php
         - tests/Command/MakeWebhookCommandTest.php
         - tests/Dev/Webhook/WebhookMakerTest.php
+        - tests/Core/Dto
+        - tests/Dev/Dto

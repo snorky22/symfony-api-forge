@@ -99,8 +99,8 @@ src/
 
 Responses are returned as PHP arrays (decoded JSON), typed with PHPDoc array shapes understood by
 PHPStan and PhpStorm. Each resource class declares the shape of its object once
-(`@phpstan-type Customer array{...}`), and its methods refer to it. DTOs could be generated later
-from the same shapes.
+(`@phpstan-type Customer array{...}`), and its methods refer to it. DTO classes are optional: you write them (typed
+properties), and `api-forge:make:dto` adds their `fromArray()` and `toArray()` (see [DTO classes](dto.md)).
 
 ## Dependencies
 
